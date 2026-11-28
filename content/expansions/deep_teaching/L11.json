@@ -13,7 +13,7 @@
           "code": {
             "title": "发送前的三道校验与结构化抽取",
             "lang": "js",
-            "body": "if (buf.length > 5 * 1024 * 1024) return fail('TOO_LARGE')\nif (!['image/png', 'image/jpeg'].includes(mime)) return fail('UNSUPPORTED_FORMAT')\nconst ocr = await extractFields(buf)   // { orderId, timestamp, errorCode }\nconst user = { role: 'user', content: [\n  { type: 'text', text: `已知字段：${JSON.stringify(ocr)}；请判断异常区域与原因` },\n  { type: 'image_url', image_url: { url: `data:${mime};base64,${b64}`, detail: 'high' } }\n]}",
+            "body": "if (buf.length > 5 * 1024 * 1024) return fail('TOO_LARGE')\nif (!['image/png', 'image/jpeg'].includes(mime)) return fail('UNSUPPORTED_FORMAT')\nconst ocr = await extractFields(buf) // { orderId, timestamp, errorCode }\nconst user = {\n  role: 'user',\n  content: [\n    { type: 'text', text: `已知字段：${JSON.stringify(ocr)}；请判断异常区域与原因` },\n    {\n      type: 'image_url',\n      image_url: { url: `data:${mime};base64,${b64}`, detail: 'high' }\n    }\n  ]\n}",
             "note": "校验失败时降级为「请重新上传」，而不是让模型基于缺失图片继续推理。"
           }
         },
@@ -38,7 +38,7 @@
           "code": {
             "title": "带拒绝计数的结构化解析",
             "lang": "js",
-            "body": "const rows = [], rejects = []\nfor (const [i, r] of raw.entries()) {\n  const amount = Number(String(r.amount).replace(/,/g, ''))\n  if (!Number.isFinite(amount)) { rejects.push({ line: i + 2, reason: 'AMOUNT_NAN' }); continue }\n  rows.push({ ...r, amount })\n}\nif (rejects.length) report.warn({ parsed: rows.length, rejects: rejects.length, sample: rejects.slice(0, 3) })",
+            "body": "const rows = [],\n  rejects = []\nfor (const [i, r] of raw.entries()) {\n  const amount = Number(String(r.amount).replace(/,/g, ''))\n  if (!Number.isFinite(amount)) {\n    rejects.push({ line: i + 2, reason: 'AMOUNT_NAN' })\n    continue\n  }\n  rows.push({ ...r, amount })\n}\nif (rejects.length)\n  report.warn({\n    parsed: rows.length,\n    rejects: rejects.length,\n    sample: rejects.slice(0, 3)\n  })",
             "note": "「静默跳过」是数据分析里最危险的行为；拒绝数必须进入产物契约。"
           }
         },
@@ -88,7 +88,7 @@
           "code": {
             "title": "执行前后的最小护栏",
             "lang": "js",
-            "body": "const result = await sandbox.run(code, {\n  allowedModules: ['lodash', 'date-fns'], network: false, fs: 'readonly:workspace',\n  cpuMs: 2000, memMB: 256, maxOutputBytes: 1_000_000,\n  env: {}, timeoutMs: 3000\n})   // 容器在 finally 里销毁，绝不复用\nif (!schemaOk(result)) return fail('BAD_OUTPUT', '返回值不符合 output_schema')",
+            "body": "const result = await sandbox.run(code, {\n  allowedModules: ['lodash', 'date-fns'],\n  network: false,\n  fs: 'readonly:workspace',\n  cpuMs: 2000,\n  memMB: 256,\n  maxOutputBytes: 1_000_000,\n  env: {},\n  timeoutMs: 3000\n}) // 容器在 finally 里销毁，绝不复用\nif (!schemaOk(result)) return fail('BAD_OUTPUT', '返回值不符合 output_schema')",
             "note": "env: {} 是关键：密钥不进沙箱，避免第 100 讲的数据外泄样本得手。"
           }
         },
@@ -113,7 +113,7 @@
           "code": {
             "title": "数字与依据绑定的产物结构",
             "lang": "json",
-            "body": "{ \"metric\": \"yoy_growth\", \"value\": 18.4, \"unit\": \"%\",\n  \"computed_by\": \"aggregate@1.2\",\n  \"source_ref\": \"workspace://r-7/yoy@v2.json#q4\",\n  \"inputs\": [\"sales@2026Q4.csv\", \"baseline@2025Q4.csv\"],\n  \"row_set\": [12, 13, 14, 15] }",
+            "body": "{\n  \"metric\": \"yoy_growth\",\n  \"value\": 18.4,\n  \"unit\": \"%\",\n  \"computed_by\": \"aggregate@1.2\",\n  \"source_ref\": \"workspace://r-7/yoy@v2.json#q4\",\n  \"inputs\": [\n    \"sales@2026Q4.csv\",\n    \"baseline@2025Q4.csv\"\n  ],\n  \"row_set\": [\n    12,\n    13,\n    14,\n    15\n  ]\n}",
             "note": "row_set 让「这个数字用了哪几行」可复算，是审计与复核的最小证据。"
           }
         },
@@ -138,7 +138,7 @@
           "code": {
             "title": "打断事件的状态处理",
             "lang": "js",
-            "body": "bus.on('BARGE_IN', ({ runId, atMs }) => {\n  tts.cancel(runId)                       // 立刻停播放\n  llm.abort(runId)                        // 丢弃在途生成\n  asr.markPartial(runId, { atMs })        // 已识别文本标为 partial\n  trace.emit({ type: 'INTERRUPTED', run_id: runId, at_ms: atMs })\n})",
+            "body": "bus.on('BARGE_IN', ({ runId, atMs }) => {\n  tts.cancel(runId) // 立刻停播放\n  llm.abort(runId) // 丢弃在途生成\n  asr.markPartial(runId, { atMs }) // 已识别文本标为 partial\n  trace.emit({ type: 'INTERRUPTED', run_id: runId, at_ms: atMs })\n})",
             "note": "cancel / abort / markPartial 三件事必须同时做，只停 TTS 会让后台继续烧 Token。"
           }
         },
@@ -163,7 +163,7 @@
           "code": {
             "title": "结构化瘦身，而不是粗暴截断",
             "lang": "js",
-            "body": "const $ = parse(html)\n$('script, style, noscript, nav, footer, aside').remove()\nconst main = $('main, article').first() || $('body')\nconst tables = main.find('table').map(toMarkdown)\nconst text = main.text().replace(/\\s+/g, ' ').trim()\nreturn { text, tables, removed_blocks: removed, checksum: sha256(text), truncated: text.length > 12000 }",
+            "body": "const $ = parse(html)\n$('script, style, noscript, nav, footer, aside').remove()\nconst main = $('main, article').first() || $('body')\nconst tables = main.find('table').map(toMarkdown)\nconst text = main.text().replace(/\\s+/g, ' ').trim()\nreturn {\n  text,\n  tables,\n  removed_blocks: removed,\n  checksum: sha256(text),\n  truncated: text.length > 12000\n}",
             "note": "truncated 为 true 时必须显式告知模型「内容被截断」，否则它会把局部当整体。"
           }
         },

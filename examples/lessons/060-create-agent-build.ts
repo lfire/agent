@@ -8,5 +8,5 @@ const State = Annotation.Root({
   messages: Annotation<Msg[]>({ reducer: appendOrReplace, default: () => [] }),
   tenantId: Annotation<string>({ reducer: keepFromServer, default: () => '' }),
   remainingSteps: Annotation<number>({ reducer: (a, b) => b, default: () => 8 })
-});
+})
 // tenantId 只能由应用注入，reducer 不接受模型写入

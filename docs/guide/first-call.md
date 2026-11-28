@@ -40,11 +40,18 @@ usage 里 `prompt_tokens` 与 `completion_tokens` 分开计价，后者通常更
 ```js
 const res = await fetch(`${cfg.baseUrl}/chat/completions`, {
   method: 'POST',
-  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
-  body: JSON.stringify({ model: cfg.model, temperature: 0, messages: [
-    { role: 'system', content: '只用工具获取事实，不得编造。' },
-    { role: 'user', content: '订单 9527 发货了吗？' }
-  ]})
+  headers: {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${cfg.apiKey}`
+  },
+  body: JSON.stringify({
+    model: cfg.model,
+    temperature: 0,
+    messages: [
+      { role: 'system', content: '只用工具获取事实，不得编造。' },
+      { role: 'user', content: '订单 9527 发货了吗？' }
+    ]
+  })
 })
 const choice = (await res.json()).choices[0]
 console.log({ content: choice.message.content, finish_reason: choice.finish_reason })
@@ -58,7 +65,7 @@ stop：把 content 作为答案，并做一次事实校验（本轮答案声称�
 
 还有一个容易踩的细节：assistant 带 `tool_calls` 时，content 常常是 null，回注历史时不能把它写成空字符串丢掉字段，否则有些服务端会拒绝后续带 tool 结果的消息链。`run.mjs` 的 `assistantMessage()` 专门处理了这一点：content 用 ?? null 保留，`tool_calls` 逐个映射成 `{ id, type, function }` 结构。019 讲会完整画出这条链。
 
-<LineByLine title="最小调用逐行讲解" code="const body = {\n  model: process.env.MODEL_NAME,\n  messages: [\n    { role: &#x27;system&#x27;, content: &#x27;你是严谨的技术助手，只回答被问到的问题。&#x27; },\n    { role: &#x27;user&#x27;, content: &#x27;用一句话解释什么是 Agent。&#x27; }\n  ],\n  temperature: 0.2\n}\nconst res = await fetch(`${process.env.OPENAI_BASE_URL}/chat/completions`, {\n  method: &#x27;POST&#x27;,\n  headers: { &#x27;Content-Type&#x27;: &#x27;application/json&#x27;, Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },\n  body: JSON.stringify(body)\n})\nconst data = await res.json()\nconsole.log(data.choices[0].message.content)" notes="模型名从配置读，避免散落在代码里|messages 是唯一的任务输入载体|system 定义行为边界，user 是当前请求|temperature 压低让输出更稳定|端点用环境变量拼接，方便切供应商|必须显式声明 JSON 与鉴权头|请求体序列化|响应是结构化对象，不是纯文本|真正要读的是 choices[0].message" />
+<LineByLine title="最小调用逐行讲解" code="const body = {\n  model: process.env.MODEL_NAME,\n  messages: [\n    { role: &#x27;system&#x27;, content: &#x27;你是严谨的技术助手，只回答被问到的问题。&#x27; },\n    { role: &#x27;user&#x27;, content: &#x27;用一句话解释什么是 Agent。&#x27; }\n  ],\n  temperature: 0.2\n}\nconst res = await fetch(`${process.env.OPENAI_BASE_URL}/chat/completions`, {\n  method: &#x27;POST&#x27;,\n  headers: {\n    &#x27;Content-Type&#x27;: &#x27;application/json&#x27;,\n    Authorization: `Bearer ${process.env.OPENAI_API_KEY}`\n  },\n  body: JSON.stringify(body)\n})\nconst data = await res.json()\nconsole.log(data.choices[0].message.content)" notes="模型名从配置读，避免散落在代码里|messages 是唯一的任务输入载体|system 定义行为边界，user 是当前请求|temperature 压低让输出更稳定|端点用环境变量拼接，方便切供应商|必须显式声明 JSON 与鉴权头|请求体序列化|响应是结构化对象，不是纯文本|真正要读的是 choices[0].message" />
 
 <OutputBox title="猜一猜响应里还有什么" output="{\n  &quot;id&quot;: &quot;chatcmpl-...&quot;,\n  &quot;choices&quot;: [{ &quot;index&quot;: 0, &quot;message&quot;: { &quot;role&quot;: &quot;assistant&quot;, &quot;content&quot;: &quot;...&quot; }, &quot;finish_reason&quot;: &quot;stop&quot; }],\n  &quot;usage&quot;: { &quot;prompt_tokens&quot;: 38, &quot;completion_tokens&quot;: 24, &quot;total_tokens&quot;: 62 }\n}" note="usage 是后面做成本与预算的基础；finish_reason 决定这次生成是正常结束还是被长度截断。" guess="true" />
 

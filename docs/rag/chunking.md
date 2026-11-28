@@ -42,11 +42,17 @@ PDF 要处理栏位与表格，HTML 要去导航与脚本，Markdown 可以保�
 **稳定标识 + 内容哈希的最小版本控制**
 
 ```js
-const chunk_id = `${doc.id}:${hash(text)}`   // 内容不变 → id 不变
+const chunk_id = `${doc.id}:${hash(text)}` // 内容不变 → id 不变
 const existing = index.get(chunk_id)
-if (existing && existing.content_hash === hash(text)) return  // 跳过重建
-index.upsert({ chunk_id, doc_id: doc.id, version: doc.version,
-               heading_path, source_uri: doc.uri, acl: doc.acl })
+if (existing && existing.content_hash === hash(text)) return // 跳过重建
+index.upsert({
+  chunk_id,
+  doc_id: doc.id,
+  version: doc.version,
+  heading_path,
+  source_uri: doc.uri,
+  acl: doc.acl
+})
 ```
 
 > 第 039 讲的 `assertCitations()` 会用 `chunk_id` 集合校验答案里的每个引用是否真实存在。
@@ -64,20 +70,20 @@ index.upsert({ chunk_id, doc_id: doc.id, version: doc.version,
 
 ```ts
 function chunk(md: string, maxTokens = 480, overlap = 60) {
-  const sections = splitByHeading(md);           // 保留 heading path
-  const out = [];
+  const sections = splitByHeading(md) // 保留 heading path
+  const out = []
   for (const s of sections) {
-    let buf = '';
+    let buf = ''
     for (const para of s.paragraphs) {
       if (tokenCount(buf + para) > maxTokens) {
-        out.push({ text: buf, heading: s.path });
-        buf = tailOverlap(buf, overlap);
+        out.push({ text: buf, heading: s.path })
+        buf = tailOverlap(buf, overlap)
       }
-      buf += para + '\n';
+      buf += para + '\n'
     }
-    if (buf.trim()) out.push({ text: buf, heading: s.path });
+    if (buf.trim()) out.push({ text: buf, heading: s.path })
   }
-  return out.map((c, i) => ({ ...c, chunk_id: stableId(c) }));
+  return out.map((c, i) => ({ ...c, chunk_id: stableId(c) }))
 }
 ```
 

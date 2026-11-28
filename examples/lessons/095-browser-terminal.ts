@@ -5,14 +5,17 @@
 // 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
 
 function slim(html: string) {
-  const $ = load(html);
-  $('script, style, nav, footer, svg, [aria-hidden=true]').remove();
+  const $ = load(html)
+  $('script, style, nav, footer, svg, [aria-hidden=true]').remove()
   $('*').each((_, el) => {
-    const node = $(el);
-    if (node.css('display') === 'none') node.remove();
+    const node = $(el)
+    if (node.css('display') === 'none') node.remove()
     for (const a of Object.keys(el.attribs || {})) {
-      if (!['href', 'src', 'alt', 'title', 'colspan', 'rowspan'].includes(a)) $(el).removeAttr(a);
+      if (!['href', 'src', 'alt', 'title', 'colspan', 'rowspan'].includes(a))
+        $(el).removeAttr(a)
     }
-  });
-  return $.html().replace(/<!--[\s\S]*?-->/g, '').replace(/\n{3,}/g, '\n\n');
+  })
+  return $.html()
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/\n{3,}/g, '\n\n')
 }

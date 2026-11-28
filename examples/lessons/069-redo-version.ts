@@ -5,11 +5,15 @@
 // 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
 
 type Artifact = {
-  id: string; type: 'outline' | 'slide' | 'report'; version: number;
-  depends_on: string[]; status: 'draft' | 'approved' | 'stale';
-  uri: string; review: { by: string; at: number; decision: string }[];
-};
+  id: string
+  type: 'outline' | 'slide' | 'report'
+  version: number
+  depends_on: string[]
+  status: 'draft' | 'approved' | 'stale'
+  uri: string
+  review: { by: string; at: number; decision: string }[]
+}
 function markStale(rootId: string, all: Artifact[]) {
-  const affected = descendants(rootId, all);
-  return all.map(a => affected.has(a.id) ? { ...a, status: 'stale' } : a);
+  const affected = descendants(rootId, all)
+  return all.map(a => (affected.has(a.id) ? { ...a, status: 'stale' } : a))
 }

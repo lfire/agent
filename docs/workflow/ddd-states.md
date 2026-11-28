@@ -49,8 +49,10 @@ Agent State 需要产物时，传 `artifact_path` 而不是整份 20 页内容�
 
 ```js
 snapshots.set(runId, {
-  done: ['intake', 'outline'], cursor: 2, version: 3,
-  artifact_refs: ['workspace://r-7/outline@v3.md'],   // 引用，不是内容
+  done: ['intake', 'outline'],
+  cursor: 2,
+  version: 3,
+  artifact_refs: ['workspace://r-7/outline@v3.md'], // 引用，不是内容
   approval: 'pending'
 })
 // 金额、客户名等由领域服务按 order_id 现查，不进快照

@@ -4,12 +4,18 @@
 //   零密钥起步：node examples/starter/run.mjs --stub
 // 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
 
-type Budget = { limit: number; system: number; history: number; tools: number; reserve: number };
+type Budget = {
+  limit: number
+  system: number
+  history: number
+  tools: number
+  reserve: number
+}
 
 function check(b: Budget) {
-  const used = b.system + b.history + b.tools + b.reserve;
-  const free = b.limit - used;
-  if (free < 0) throw new Error('CONTEXT_OVERFLOW');
-  if (free / b.limit < 0.15) return { action: 'trim_or_summarize', free };
-  return { action: 'ok', free };
+  const used = b.system + b.history + b.tools + b.reserve
+  const free = b.limit - used
+  if (free < 0) throw new Error('CONTEXT_OVERFLOW')
+  if (free / b.limit < 0.15) return { action: 'trim_or_summarize', free }
+  return { action: 'ok', free }
 }

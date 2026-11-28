@@ -96,29 +96,19 @@ def mark_section_texts(s: dict) -> None:
 
 # ---- 代码块格式化 ----------------------------------------------------------
 def format_code(lang: str, body: str) -> str:
-    """JSON 统一缩进重排；其余语言把超长行在逗号/运算符后折行，避免横向截断。"""
+    """只做安全的 JSON 缩进重排；其余语言原样输出。
+
+    不要在这里做通用折行：按逗号机械切断会拆开函数参数列表、
+    把对象属性与结束括号拆散，反而破坏代码可读性。长代码块一律在
+    content/ 数据源里按语法手工排版，再由本函数原样呈现。
+    """
     body = body.strip()
     if lang.lower() in ("json", "jsonc"):
         try:
             return json.dumps(json.loads(body), ensure_ascii=False, indent=2)
         except (ValueError, TypeError):
             pass  # 含注释或 JSON-RPC 报文示例，保持原样
-    out: list[str] = []
-    for line in body.split("\n"):
-        if len(line) <= 100:
-            out.append(line)
-            continue
-        indent = re.match(r"\s*", line).group(0)
-        pieces = re.split(r"(?<=, )|(?<= && )|(?<= \|\| )", line)
-        buf = ""
-        for p in pieces:
-            if buf and len(buf) + len(p) > 96:
-                out.append(buf.rstrip())
-                buf = indent + "  " + p.lstrip()
-            else:
-                buf += p
-        out.append(buf.rstrip())
-    return "\n".join(out)
+    return body
 
 EXT = {
     "ts": ".ts", "typescript": ".ts", "js": ".js", "javascript": ".js",

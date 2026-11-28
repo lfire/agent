@@ -57,18 +57,23 @@ console.log(bill.modelTokens, bill.modelCostYuan, bill.p95Ms)
 **一个够用的成本估算函数**
 
 ```ts
-type Price = { in: number; out: number }; // 元 / 1M tokens
+type Price = { in: number; out: number } // 元 / 1M tokens
 
-function estimate(baseInput: number, perStepOutput: number, price: Price, rounds: number) {
+function estimate(
+  baseInput: number,
+  perStepOutput: number,
+  price: Price,
+  rounds: number
+) {
   // 初始上下文每一轮都要重发：baseInput * rounds
   // 之前各轮的输出会在后续轮次里逐次累加：perStepOutput * (0 + 1 + ... + rounds-1)
-  const cumulativeInput = baseInput * rounds
-    + perStepOutput * (rounds * (rounds - 1)) / 2;
-  const outputTokens = perStepOutput * rounds;
+  const cumulativeInput =
+    baseInput * rounds + (perStepOutput * (rounds * (rounds - 1))) / 2
+  const outputTokens = perStepOutput * rounds
   return {
     cumulativeInput,
-    cost: (cumulativeInput * price.in + outputTokens * price.out) / 1e6,
-  };
+    cost: (cumulativeInput * price.in + outputTokens * price.out) / 1e6
+  }
 }
 ```
 

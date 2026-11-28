@@ -44,7 +44,9 @@ todos 还要有「阻塞原因」字段：某项停在 running 超过 N 步就�
 
 ```js
 const todos = await workspace.read(`todos@${runId}`)
-const unfinished = todos.filter(t => t.status !== 'done' && t.status !== 'skipped-with-reason')
+const unfinished = todos.filter(
+  t => t.status !== 'done' && t.status !== 'skipped-with-reason'
+)
 if (unfinished.length) return { ok: false, code: 'TODOS_INCOMPLETE', unfinished }
 // skipped-with-reason 必须带理由，避免模型用「跳过」掩盖漏做
 ```

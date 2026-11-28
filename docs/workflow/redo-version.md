@@ -57,13 +57,17 @@ description: 能设计带版本的产物结构，使局部修改不牵动全局
 
 ```ts
 type Artifact = {
-  id: string; type: 'outline' | 'slide' | 'report'; version: number;
-  depends_on: string[]; status: 'draft' | 'approved' | 'stale';
-  uri: string; review: { by: string; at: number; decision: string }[];
-};
+  id: string
+  type: 'outline' | 'slide' | 'report'
+  version: number
+  depends_on: string[]
+  status: 'draft' | 'approved' | 'stale'
+  uri: string
+  review: { by: string; at: number; decision: string }[]
+}
 function markStale(rootId: string, all: Artifact[]) {
-  const affected = descendants(rootId, all);
-  return all.map(a => affected.has(a.id) ? { ...a, status: 'stale' } : a);
+  const affected = descendants(rootId, all)
+  return all.map(a => (affected.has(a.id) ? { ...a, status: 'stale' } : a))
 }
 ```
 

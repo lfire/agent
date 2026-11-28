@@ -15,12 +15,17 @@ description: 能设计一份足以复现任意一次失败的执行轨迹
 
 ```ts
 trace.emit({
-  run_id, step, type: 'tool.call',
-  tool: call.name, args_redacted: redact(call.args),
-  tool_call_id: call.id, status: result.ok ? 'ok' : 'error',
-  duration_ms: Date.now() - t0, tokens: usage.total_tokens,
+  run_id,
+  step,
+  type: 'tool.call',
+  tool: call.name,
+  args_redacted: redact(call.args),
+  tool_call_id: call.id,
+  status: result.ok ? 'ok' : 'error',
+  duration_ms: Date.now() - t0,
+  tokens: usage.total_tokens,
   state_diff: diff(before, after)
-});
+})
 ```
 
 > 结构化事件才能被查询、聚合与回放；自由文本日志做不到。

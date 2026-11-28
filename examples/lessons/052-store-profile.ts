@@ -8,6 +8,7 @@ await store.put(['tenant', tenantId, 'user', userId], 'profile.timezone', {
   value: 'Asia/Shanghai',
   source: { run_id, step: 3, kind: 'user_stated' },
   confidence: 0.95,
-  created_at: Date.now(), expires_at: null,
+  created_at: Date.now(),
+  expires_at: null,
   acl: ['assistant.read']
-});
+})

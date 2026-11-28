@@ -5,9 +5,9 @@
 // 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
 
 server.setRequestHandler(CallToolRequestSchema, async (req, ctx) => {
-  const ability = await policy.allowed(ctx.identity, req.params.name);
-  if (!ability) throw new McpError('FORBIDDEN');      // 不能只靠 list 过滤
-  const args = schemaOf(req.params.name).parse(req.params.arguments);
-  assertScope(ability.scope, args);                   // 路径/租户/域名
-  return run(req.params.name, args, ctx.identity);
-});
+  const ability = await policy.allowed(ctx.identity, req.params.name)
+  if (!ability) throw new McpError('FORBIDDEN') // 不能只靠 list 过滤
+  const args = schemaOf(req.params.name).parse(req.params.arguments)
+  assertScope(ability.scope, args) // 路径/租户/域名
+  return run(req.params.name, args, ctx.identity)
+})

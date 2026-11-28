@@ -34,11 +34,15 @@ description: 能让模型稳定返回可解析的结构，并写出有上限的�
 ```js
 for (let i = 0; i <= maxRetry; i++) {
   const reply = await llm(convo, { temperature: 0 })
-  try { return { value: parse(reply.content), retries: i } }
-  catch {
+  try {
+    return { value: parse(reply.content), retries: i }
+  } catch {
     if (i === maxRetry) throw new Error('结构化输出修复失败（已达重试上限）')
     convo.push({ role: 'assistant', content: reply.content })
-    convo.push({ role: 'user', content: '刚才不是合法 JSON，请只输出 JSON，不要解释。' })
+    convo.push({
+      role: 'user',
+      content: '刚才不是合法 JSON，请只输出 JSON，不要解释。'
+    })
   }
 }
 ```
@@ -55,16 +59,26 @@ for (let i = 0; i <= maxRetry; i++) {
 
 ```ts
 async function askJson(prompt: string, schema: object, maxRetry = 1) {
-  let messages = [{ role: 'system', content: '只输出符合 schema 的 JSON。' }, { role: 'user',
-    content: prompt }];
+  let messages = [
+    { role: 'system', content: '只输出符合 schema 的 JSON。' },
+    { role: 'user', content: prompt }
+  ]
   for (let i = 0; i <= maxRetry; i++) {
-    const raw = await llm(messages, { response_format: { type: 'json_object' }, temperature: 0 });
-    const parsed = safeParse(raw);
-    if (parsed && validate(parsed, schema)) return { value: parsed, retries: i };
-    if (i === maxRetry) throw new Error('结构化输出修复失败');
-    messages = [...messages,
+    const raw = await llm(messages, {
+      response_format: { type: 'json_object' },
+      temperature: 0
+    })
+    const parsed = safeParse(raw)
+    if (parsed && validate(parsed, schema)) return { value: parsed, retries: i }
+    if (i === maxRetry) throw new Error('结构化输出修复失败')
+    messages = [
+      ...messages,
       { role: 'assistant', content: raw },
-      { role: 'user', content: `解析失败，请只输出符合 schema 的 JSON：${JSON.stringify(schema)}` }];
+      {
+        role: 'user',
+        content: `解析失败，请只输出符合 schema 的 JSON：${JSON.stringify(schema)}`
+      }
+    ]
   }
 }
 ```
@@ -81,18 +95,22 @@ async function askJson(prompt: string, schema: object, maxRetry = 1) {
 
 ```ts
 function safeParse(raw: string) {
-  const cleaned = raw.replace(/^```(?:json)?\s*|\s*```$/g, '').trim();
-  try { return JSON.parse(cleaned); } catch { return null; }
+  const cleaned = raw.replace(/^```(?:json)?\s*|\s*```$/g, '').trim()
+  try {
+    return JSON.parse(cleaned)
+  } catch {
+    return null
+  }
 }
 
 async function askOnce(messages: Msg[], maxRetry = 1) {
   for (let i = 0; i <= maxRetry; i++) {
-    const raw = await llm(messages, { temperature: 0 });
-    const value = safeParse(raw);
-    if (value && validate(value, SCHEMA)) return { value, retries: i };
-    if (i === maxRetry) return { value: null, retries: i, reason: 'PARSE_GAVE_UP' };
-    messages.push({ role: 'assistant', content: raw });
-    messages.push({ role: 'user', content: '只输出符合 schema 的 JSON，不要解释。' });
+    const raw = await llm(messages, { temperature: 0 })
+    const value = safeParse(raw)
+    if (value && validate(value, SCHEMA)) return { value, retries: i }
+    if (i === maxRetry) return { value: null, retries: i, reason: 'PARSE_GAVE_UP' }
+    messages.push({ role: 'assistant', content: raw })
+    messages.push({ role: 'user', content: '只输出符合 schema 的 JSON，不要解释。' })
   }
 }
 ```

@@ -39,8 +39,10 @@ description: 能按当前任务精准取出少量记忆，并放在不会被稀�
 
 ```js
 const hits = await store.query({
-  namespace: `user:${userId}:${task.domain}:*`,   // 先限定域
-  minConfidence: 0.8, includeExpired: false, limit: 3
+  namespace: `user:${userId}:${task.domain}:*`, // 先限定域
+  minConfidence: 0.8,
+  includeExpired: false,
+  limit: 3
 })
 const block = hits.map(h => `- ${h.key}: ${h.value}`).join('\n')
 messages.splice(1, 0, { role: 'system', content: `已确认的用户信息：\n${block}` })

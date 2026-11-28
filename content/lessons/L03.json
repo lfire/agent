@@ -292,7 +292,7 @@
           "kind": "code",
           "title": "initialize 请求长什么样",
           "lang": "json",
-          "code": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"initialize\",\n  \"params\": {\n    \"protocolVersion\": \"2025-06-18\",\n    \"capabilities\": { \"tools\": {}, \"resources\": {} },\n    \"clientInfo\": { \"name\": \"mini-agent\", \"version\": \"1.0.0\" }\n  }\n}",
+          "code": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"initialize\",\n  \"params\": {\n    \"protocolVersion\": \"2025-06-18\",\n    \"capabilities\": {\n      \"tools\": {},\n      \"resources\": {}\n    },\n    \"clientInfo\": {\n      \"name\": \"mini-agent\",\n      \"version\": \"1.0.0\"\n    }\n  }\n}",
           "note": "握手先协商版本与能力，之后才有 tools/list 与 tools/call。"
         },
         {
@@ -577,7 +577,7 @@
           "code": {
             "title": "一个能跑的最小 stdio Server 骨架",
             "lang": "js",
-            "body": "import readline from 'node:readline'\nconst rl = readline.createInterface({ input: process.stdin })\nfunction send(msg) { process.stdout.write(JSON.stringify(msg) + '\\n') }\nrl.on('line', line => {\n  const req = JSON.parse(line)\n  if (req.method === 'initialize')\n    send({ jsonrpc: '2.0', id: req.id, result: {\n      protocolVersion: '2025-06-18', capabilities: { tools: {} },\n      serverInfo: { name: 'local-demo', version: '1.0' } } })\n  if (req.method === 'tools/list')\n    send({ jsonrpc: '2.0', id: req.id, result: { tools: TOOLS } })\n})\n// 调试信息只能写 stderr：process.stderr.write(...)",
+            "body": "import readline from 'node:readline'\nconst rl = readline.createInterface({ input: process.stdin })\nfunction send(msg) {\n  process.stdout.write(JSON.stringify(msg) + '\\n')\n}\nrl.on('line', line => {\n  const req = JSON.parse(line)\n  if (req.method === 'initialize')\n    send({\n      jsonrpc: '2.0',\n      id: req.id,\n      result: {\n        protocolVersion: '2025-06-18',\n        capabilities: { tools: {} },\n        serverInfo: { name: 'local-demo', version: '1.0' }\n      }\n    })\n  if (req.method === 'tools/list')\n    send({ jsonrpc: '2.0', id: req.id, result: { tools: TOOLS } })\n})\n// 调试信息只能写 stderr：process.stderr.write(...)",
             "note": "notifications/initialized 没有 id，处理时要跳过 send，否则会多发一条无主响应。"
           },
           "_eid": "deep-028-c0"
@@ -595,14 +595,14 @@
           "kind": "code",
           "title": "Server 侧（示意，可直接改造成真实工具）",
           "lang": "ts",
-          "code": "import { Server } from '@modelcontextprotocol/sdk/server/index.js';\nimport { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';\n\nconst server = new Server({ name: 'local-files', version: '1.0.0' },\n  { capabilities: { tools: {} } });\n\nserver.setRequestHandler(ListToolsRequestSchema, async () => ({\n  tools: [{ name: 'read_file', description: '读取工作区内文本文件',\n    inputSchema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } }]\n}));\n\nserver.setRequestHandler(CallToolRequestSchema, async req => {\n  if (req.params.name !== 'read_file') throw new Error('unknown tool');\n  return { content: [{ type: 'text', text: safeRead(req.params.arguments.path) }] };\n});\n\nawait server.connect(new StdioServerTransport());  // 日志一律走 stderr",
+          "code": "import { Server } from '@modelcontextprotocol/sdk/server/index.js'\nimport { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'\n\nconst server = new Server(\n  { name: 'local-files', version: '1.0.0' },\n  { capabilities: { tools: {} } }\n)\n\nserver.setRequestHandler(ListToolsRequestSchema, async () => ({\n  tools: [\n    {\n      name: 'read_file',\n      description: '读取工作区内文本文件',\n      inputSchema: {\n        type: 'object',\n        properties: { path: { type: 'string' } },\n        required: ['path']\n      }\n    }\n  ]\n}))\n\nserver.setRequestHandler(CallToolRequestSchema, async req => {\n  if (req.params.name !== 'read_file') throw new Error('unknown tool')\n  return { content: [{ type: 'text', text: safeRead(req.params.arguments.path) }] }\n})\n\nawait server.connect(new StdioServerTransport()) // 日志一律走 stderr",
           "note": "safeRead 必须校验路径在允许的工作区根目录内。"
         },
         {
           "kind": "code",
           "title": "Client 侧：拉起、发现、调用",
           "lang": "ts",
-          "code": "const transport = new StdioClientTransport({ command: 'node', args: ['./server.js'] });\nconst client = new Client({ name: 'mini-agent', version: '1.0.0' });\nawait client.connect(transport);\nconst { tools } = await client.listTools();\nconst result = await client.callTool({ name: 'read_file', arguments: { path: 'README.md' } });\nawait client.close();   // 关掉子进程，避免僵尸进程",
+          "code": "const transport = new StdioClientTransport({ command: 'node', args: ['./server.js'] })\nconst client = new Client({ name: 'mini-agent', version: '1.0.0' })\nawait client.connect(transport)\nconst { tools } = await client.listTools()\nconst result = await client.callTool({\n  name: 'read_file',\n  arguments: { path: 'README.md' }\n})\nawait client.close() // 关掉子进程，避免僵尸进程",
           "note": "Client 关闭时要确保子进程一起退出。"
         },
         {
@@ -735,7 +735,7 @@
           "code": {
             "title": "重连后先查状态，再决定重试",
             "lang": "js",
-            "body": "const prev = await server.taskStatus({ sessionId, requestId })\nif (prev.status === 'completed') return prev.result       // 已生效，不重发\nif (prev.status === 'running')  return await wait(prev)  // 在途，等结果\nreturn await server.call('tools/call', { name, arguments, idempotencyKey })",
+            "body": "const prev = await server.taskStatus({ sessionId, requestId })\nif (prev.status === 'completed') return prev.result // 已生效，不重发\nif (prev.status === 'running') return await wait(prev) // 在途，等结果\nreturn await server.call('tools/call', { name, arguments, idempotencyKey })",
             "note": "把「超时」一律当失败重试，是分布式场景里最贵的一类 bug。"
           },
           "_eid": "deep-029-c1"
@@ -909,7 +909,7 @@
           "kind": "code",
           "title": "调用时再校验一次",
           "lang": "ts",
-          "code": "server.setRequestHandler(CallToolRequestSchema, async (req, ctx) => {\n  const ability = await policy.allowed(ctx.identity, req.params.name);\n  if (!ability) throw new McpError('FORBIDDEN');      // 不能只靠 list 过滤\n  const args = schemaOf(req.params.name).parse(req.params.arguments);\n  assertScope(ability.scope, args);                   // 路径/租户/域名\n  return run(req.params.name, args, ctx.identity);\n});",
+          "code": "server.setRequestHandler(CallToolRequestSchema, async (req, ctx) => {\n  const ability = await policy.allowed(ctx.identity, req.params.name)\n  if (!ability) throw new McpError('FORBIDDEN') // 不能只靠 list 过滤\n  const args = schemaOf(req.params.name).parse(req.params.arguments)\n  assertScope(ability.scope, args) // 路径/租户/域名\n  return run(req.params.name, args, ctx.identity)\n})",
           "note": "身份从可信上下文取，永远不要读模型传来的 userId。"
         },
         {
@@ -931,7 +931,7 @@
           "kind": "code",
           "title": "每次调用都重新校验，而不只在列清单时",
           "lang": "ts",
-          "code": "server.setRequestHandler(CallToolRequestSchema, async (req, ctx) => {\n  // 1) 能力层：不依赖 tools/list 的过滤结果\n  const ability = await policy.allowed(ctx.identity, req.params.name);\n  if (!ability) throw new McpError('FORBIDDEN');\n  // 2) 参数层：schema 解析 + 作用域断言\n  const args = schemaOf(req.params.name).parse(req.params.arguments);\n  assertScope(ability.scope, args);          // 路径前缀 / 只读 SQL / 域名白名单\n  // 3) 身份注入：覆盖模型可能夹带的字段\n  return run(req.params.name, { ...args, tenantId: ctx.identity.tenantId }, ctx.identity);\n});",
+          "code": "server.setRequestHandler(CallToolRequestSchema, async (req, ctx) => {\n  // 1) 能力层：不依赖 tools/list 的过滤结果\n  const ability = await policy.allowed(ctx.identity, req.params.name)\n  if (!ability) throw new McpError('FORBIDDEN')\n  // 2) 参数层：schema 解析 + 作用域断言\n  const args = schemaOf(req.params.name).parse(req.params.arguments)\n  assertScope(ability.scope, args) // 路径前缀 / 只读 SQL / 域名白名单\n  // 3) 身份注入：覆盖模型可能夹带的字段\n  return run(\n    req.params.name,\n    { ...args, tenantId: ctx.identity.tenantId },\n    ctx.identity\n  )\n})",
           "note": "examples/atlas/tools.mjs 的 execute() 就是这段逻辑的可运行版。",
           "_expansion": true,
           "_eid": "030-b"
@@ -981,7 +981,7 @@
           "code": {
             "title": "请求入口的四道拦截",
             "lang": "js",
-            "body": "async function handle(req, ctx) {\n  if (!allowed(ctx.role, req.params.name)) return fail('FORBIDDEN')\n  if (!rateLimit(ctx.sessionId, req.params.name)) return fail('RESOURCE_EXHAUSTED', '请稍后重试', true)\n  if (JSON.stringify(req.params.arguments).length > 64_000) return fail('TOO_LARGE')\n  const t = Date.now()\n  try { return await execute(req.params, ctx) }\n  finally { audit.write({ ...redact(req.params), ms: Date.now() - t, session: ctx.sessionId }) }\n}",
+            "body": "async function handle(req, ctx) {\n  if (!allowed(ctx.role, req.params.name)) return fail('FORBIDDEN')\n  if (!rateLimit(ctx.sessionId, req.params.name))\n    return fail('RESOURCE_EXHAUSTED', '请稍后重试', true)\n  if (JSON.stringify(req.params.arguments).length > 64_000) return fail('TOO_LARGE')\n  const t = Date.now()\n  try {\n    return await execute(req.params, ctx)\n  } finally {\n    audit.write({ ...redact(req.params), ms: Date.now() - t, session: ctx.sessionId })\n  }\n}",
             "note": "finally 里写审计，保证失败请求也留痕；这是第 101 讲合规要求的最小实现。"
           },
           "_eid": "deep-031-c0"
@@ -1031,7 +1031,7 @@
           "kind": "code",
           "title": "只读 SQL 的第一道闸门",
           "lang": "ts",
-          "code": "function assertReadOnly(sql: string) {\n  const ast = parse(sql);\n  if (ast.type !== 'select') throw new McpError('ONLY_SELECT');\n  if (ast.tables.some(t => !ALLOWED_TABLES.has(t.name))) throw new McpError('TABLE_FORBIDDEN');\n  if (!ast.where) throw new McpError('WHERE_REQUIRED');       // 防全表扫描\n  return sql;\n}\nconst rows = await db.query(assertReadOnly(args.sql), { maxRows: 200, timeoutMs: 3000 });",
+          "code": "function assertReadOnly(sql: string) {\n  const ast = parse(sql)\n  if (ast.type !== 'select') throw new McpError('ONLY_SELECT')\n  if (ast.tables.some(t => !ALLOWED_TABLES.has(t.name)))\n    throw new McpError('TABLE_FORBIDDEN')\n  if (!ast.where) throw new McpError('WHERE_REQUIRED') // 防全表扫描\n  return sql\n}\nconst rows = await db.query(assertReadOnly(args.sql), { maxRows: 200, timeoutMs: 3000 })",
           "note": "静态解析 + 数据库只读账号 + 行数上限，三者叠加才算受控执行。"
         },
         {
@@ -1134,7 +1134,7 @@
           "code": {
             "title": "注册表的字段与摘除条件",
             "lang": "js",
-            "body": "const entry = {\n  server_id: 'orders@2.4.1', capabilities: ['tools'],\n  healthy: true, consecutiveFailures: 0, weight: 100, owner: 'trade-team'\n}\nif (probe.toolsListMs > 1500 || !Array.isArray(probe.tools)) entry.consecutiveFailures++\nif (entry.consecutiveFailures >= 3) { entry.healthy = false; registry.markDown(entry.server_id) }",
+            "body": "const entry = {\n  server_id: 'orders@2.4.1',\n  capabilities: ['tools'],\n  healthy: true,\n  consecutiveFailures: 0,\n  weight: 100,\n  owner: 'trade-team'\n}\nif (probe.toolsListMs > 1500 || !Array.isArray(probe.tools)) entry.consecutiveFailures++\nif (entry.consecutiveFailures >= 3) {\n  entry.healthy = false\n  registry.markDown(entry.server_id)\n}",
             "note": "探活打的是真实 tools/list；只做端口探活会漏掉「能连但不可用」这一类故障。"
           },
           "_eid": "deep-032-c1"

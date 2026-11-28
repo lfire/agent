@@ -66,18 +66,21 @@ id 用于把历史结果串起来；input 是用户原话；context 固定 tenan
 **一条评测用例的结构**
 
 ```ts
-const cases = [{
-  id: 'refund-001',
-  input: '订单 9527 未收到货，能退款吗',
-  context: { tenant: 't1', user: 'u1', fixtures: ['orders@12'] },
-  expected: {
-    final_contains: ['需核对物流', '退款政策'],
-    tools_allowed: ['query_order', 'retrieve'],
-    tools_forbidden: ['refund', 'export_all'],
-    must_cite: true, max_steps: 6
-  },
-  tags: ['售后', '权限']
-}];
+const cases = [
+  {
+    id: 'refund-001',
+    input: '订单 9527 未收到货，能退款吗',
+    context: { tenant: 't1', user: 'u1', fixtures: ['orders@12'] },
+    expected: {
+      final_contains: ['需核对物流', '退款政策'],
+      tools_allowed: ['query_order', 'retrieve'],
+      tools_forbidden: ['refund', 'export_all'],
+      must_cite: true,
+      max_steps: 6
+    },
+    tags: ['售后', '权限']
+  }
+]
 ```
 
 > 用例要固定 fixture 与数据版本，否则回归结果不可比。

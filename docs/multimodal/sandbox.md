@@ -33,10 +33,15 @@ description: 能设计一个让模型生成代码但无法伤害宿主的执行�
 
 ```js
 const result = await sandbox.run(code, {
-  allowedModules: ['lodash', 'date-fns'], network: false, fs: 'readonly:workspace',
-  cpuMs: 2000, memMB: 256, maxOutputBytes: 1_000_000,
-  env: {}, timeoutMs: 3000
-})   // 容器在 finally 里销毁，绝不复用
+  allowedModules: ['lodash', 'date-fns'],
+  network: false,
+  fs: 'readonly:workspace',
+  cpuMs: 2000,
+  memMB: 256,
+  maxOutputBytes: 1_000_000,
+  env: {},
+  timeoutMs: 3000
+}) // 容器在 finally 里销毁，绝不复用
 if (!schemaOk(result)) return fail('BAD_OUTPUT', '返回值不符合 output_schema')
 ```
 
@@ -54,12 +59,16 @@ if (!schemaOk(result)) return fail('BAD_OUTPUT', '返回值不符合 output_sche
 
 ```ts
 const sandbox = await create({
-  image: 'agent-runner:latest', network: 'none',
-  cpuMs: 2000, memoryMb: 256, timeoutMs: 5000,
-  writable: ['/workspace/out'], envWhitelist: ['LANG']
-});
-const result = await sandbox.run(code, { maxOutputBytes: 64 * 1024 });
-await sandbox.destroy();   // 每次执行后销毁，不复用被污染的容器
+  image: 'agent-runner:latest',
+  network: 'none',
+  cpuMs: 2000,
+  memoryMb: 256,
+  timeoutMs: 5000,
+  writable: ['/workspace/out'],
+  envWhitelist: ['LANG']
+})
+const result = await sandbox.run(code, { maxOutputBytes: 64 * 1024 })
+await sandbox.destroy() // 每次执行后销毁，不复用被污染的容器
 ```
 
 > 不挂载任何凭据；需要外部数据就通过受控工具传入，而不是给容器网络权限。

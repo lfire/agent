@@ -33,11 +33,11 @@ ReAct 处理这个任务时，模型在第 1 步只知道「先拉数据」，�
 
 ```js
 const plan = [
-  { id: 1, name: 'sales',   needs: [], artifact: 'sales.csv' },
-  { id: 2, name: 'cost',    needs: [], artifact: 'cost.csv' },
-  { id: 3, name: 'baseline',needs: [], artifact: 'base.csv' },
-  { id: 4, name: 'yoy',     needs: [1, 3], artifact: 'yoy.json' },
-  { id: 6, name: 'draft',   needs: [4, 5], artifact: 'draft.md' }
+  { id: 1, name: 'sales', needs: [], artifact: 'sales.csv' },
+  { id: 2, name: 'cost', needs: [], artifact: 'cost.csv' },
+  { id: 3, name: 'baseline', needs: [], artifact: 'base.csv' },
+  { id: 4, name: 'yoy', needs: [1, 3], artifact: 'yoy.json' },
+  { id: 6, name: 'draft', needs: [4, 5], artifact: 'draft.md' }
 ]
 const ready = plan.filter(n => n.needs.every(d => done.has(d)))
 ```
@@ -73,8 +73,8 @@ const plan = {
     { id: 't2', name: '查物流时效', needs: [], tool: 'sql_query' },
     { id: 't3', name: '合并分析', needs: ['t1', 't2'], tool: 'compose' }
   ]
-};
-assertAcyclic(plan.tasks);        // 环会让执行永远不结束
+}
+assertAcyclic(plan.tasks) // 环会让执行永远不结束
 ```
 
 > `done_when` 必须可判定，否则「完成」由模型说了算。

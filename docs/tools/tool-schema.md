@@ -43,8 +43,7 @@ function fail(code, message, retryable = false) {
 }
 if (typeof args.text !== 'string')
   return fail('INVALID_PARAM', 'text 必须是字符串', true)
-if (args.text.length > 200)
-  return fail('TOO_LARGE', '文本过长，请截断后重试')
+if (args.text.length > 200) return fail('TOO_LARGE', '文本过长，请截断后重试')
 ```
 
 > code 供程序分支，message 供模型理解，retryable 供 Runtime 决策——三个字段各服务不同消费者。

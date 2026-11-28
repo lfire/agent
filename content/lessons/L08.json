@@ -292,7 +292,7 @@
           "code": {
             "title": "快照里只放状态，不放业务副本",
             "lang": "js",
-            "body": "snapshots.set(runId, {\n  done: ['intake', 'outline'], cursor: 2, version: 3,\n  artifact_refs: ['workspace://r-7/outline@v3.md'],   // 引用，不是内容\n  approval: 'pending'\n})\n// 金额、客户名等由领域服务按 order_id 现查，不进快照",
+            "body": "snapshots.set(runId, {\n  done: ['intake', 'outline'],\n  cursor: 2,\n  version: 3,\n  artifact_refs: ['workspace://r-7/outline@v3.md'], // 引用，不是内容\n  approval: 'pending'\n})\n// 金额、客户名等由领域服务按 order_id 现查，不进快照",
             "note": "artifact_refs 带版本，第 069 讲的局部重做才知道下游该用哪一版。"
           },
           "_eid": "deep-066-c1"
@@ -466,7 +466,7 @@
           "kind": "code",
           "title": "节点执行模板",
           "lang": "ts",
-          "code": "async function durableNode(task, state) {\n  const key = `${state.run_id}:${task.id}:${state.version}`;\n  const done = await effects.get(key);\n  if (done) return { ...state, skipped: task.id };     // 已生效，直接复用结果\n  const result = await runWithTimeout(task);\n  await db.transaction(async tx => {\n    await effects.put(key, result, tx);                 // 副作用记录\n    await checkpointer.save(task.id, state, tx);       // 状态与副作用同事务\n  });\n  return state;\n}",
+          "code": "async function durableNode(task, state) {\n  const key = `${state.run_id}:${task.id}:${state.version}`\n  const done = await effects.get(key)\n  if (done) return { ...state, skipped: task.id } // 已生效，直接复用结果\n  const result = await runWithTimeout(task)\n  await db.transaction(async tx => {\n    await effects.put(key, result, tx) // 副作用记录\n    await checkpointer.save(task.id, state, tx) // 状态与副作用同事务\n  })\n  return state\n}",
           "note": "副作用记录与检查点同事务，是恢复不重复的关键。"
         },
         {
@@ -609,7 +609,7 @@
           "code": {
             "title": "中断、恢复、驳回三条路径",
             "lang": "js",
-            "body": "const wf = createWorkflow('r-7')\nconst r1 = await wf.run(0, false)   // -> interrupted at approve, cursor=2\nconst r2 = wf.resume({ approved: true, comment: '通过' })  // { from: 2 }\nawait wf.run(r2.from, true)         // 从 generate 继续，不重做 outline\n// 驳回：wf.resume({ approved: false }) + wf.redo('outline', '补充成本页')",
+            "body": "const wf = createWorkflow('r-7')\nconst r1 = await wf.run(0, false) // -> interrupted at approve, cursor=2\nconst r2 = wf.resume({ approved: true, comment: '通过' }) // { from: 2 }\nawait wf.run(r2.from, true) // 从 generate 继续，不重做 outline\n// 驳回：wf.resume({ approved: false }) + wf.redo('outline', '补充成本页')",
             "note": "resume() 在没有中断时会抛 NOTHING_TO_RESUME——重复点击不会静默产生第二次提交。"
           },
           "_eid": "deep-068-c0"
@@ -659,7 +659,7 @@
           "kind": "code",
           "title": "中断与恢复",
           "lang": "ts",
-          "code": "const app = graph.compile({ checkpointer, interruptBefore: ['approve'] });\nconst first = await app.invoke({ ...input }, { configurable: { thread_id } });\nif (first.__interrupt__) return renderApprovalUI(first.__interrupt__.value);\n\n// 审批通过后，用同一个 thread_id 继续，而不是新开一次运行\nconst resumed = await app.invoke(\n  new Command({ resume: { approved: true, comment } }),\n  { configurable: { thread_id } }\n);",
+          "code": "const app = graph.compile({ checkpointer, interruptBefore: ['approve'] })\nconst first = await app.invoke({ ...input }, { configurable: { thread_id } })\nif (first.__interrupt__) return renderApprovalUI(first.__interrupt__.value)\n\n// 审批通过后，用同一个 thread_id 继续，而不是新开一次运行\nconst resumed = await app.invoke(new Command({ resume: { approved: true, comment } }), {\n  configurable: { thread_id }\n})",
           "note": "审批结果必须写回领域状态，并留下谁在何时批准了什么。"
         },
         {
@@ -772,7 +772,7 @@
           "code": {
             "title": "带版本的产物契约",
             "lang": "json",
-            "body": "{ \"artifact_id\": \"slide-07\", \"version\": 4,\n  \"produced_by_node\": \"generate\",\n  \"input_refs\": [\"workspace://r-7/outline@v3.md\", \"dataset://sales@2026Q4\"],\n  \"status\": \"approved\", \"schema\": \"slide/v1\" }",
+            "body": "{\n  \"artifact_id\": \"slide-07\",\n  \"version\": 4,\n  \"produced_by_node\": \"generate\",\n  \"input_refs\": [\n    \"workspace://r-7/outline@v3.md\",\n    \"dataset://sales@2026Q4\"\n  ],\n  \"status\": \"approved\",\n  \"schema\": \"slide/v1\"\n}",
             "note": "input_refs 让「哪些下游受影响」变成可计算的依赖查询，而不是靠人记。"
           },
           "_eid": "deep-069-c0"
@@ -790,7 +790,7 @@
           "kind": "code",
           "title": "产物契约",
           "lang": "ts",
-          "code": "type Artifact = {\n  id: string; type: 'outline' | 'slide' | 'report'; version: number;\n  depends_on: string[]; status: 'draft' | 'approved' | 'stale';\n  uri: string; review: { by: string; at: number; decision: string }[];\n};\nfunction markStale(rootId: string, all: Artifact[]) {\n  const affected = descendants(rootId, all);\n  return all.map(a => affected.has(a.id) ? { ...a, status: 'stale' } : a);\n}",
+          "code": "type Artifact = {\n  id: string\n  type: 'outline' | 'slide' | 'report'\n  version: number\n  depends_on: string[]\n  status: 'draft' | 'approved' | 'stale'\n  uri: string\n  review: { by: string; at: number; decision: string }[]\n}\nfunction markStale(rootId: string, all: Artifact[]) {\n  const affected = descendants(rootId, all)\n  return all.map(a => (affected.has(a.id) ? { ...a, status: 'stale' } : a))\n}",
           "note": "审批状态与产物版本一起管理，才能回答「这版是谁批准的」。"
         },
         {
@@ -961,7 +961,7 @@
           "code": {
             "title": "正向动作与补偿动作成对定义",
             "lang": "js",
-            "body": "const STEPS = [\n  { do: 'create_draft',  undo: 'delete_draft' },\n  { do: 'send_notice',   undo: 'send_correction', requiresReceipt: true },\n  { do: 'debit_quota',   undo: 'credit_quota' }\n]\nasync function compensate(fromIndex, ctx) {\n  for (let i = fromIndex; i >= 0; i--)\n    await runOnce(STEPS[i].undo, { ...ctx, idempotencyKey: `${ctx.runId}:undo:${i}` })\n}",
+            "body": "const STEPS = [\n  { do: 'create_draft', undo: 'delete_draft' },\n  { do: 'send_notice', undo: 'send_correction', requiresReceipt: true },\n  { do: 'debit_quota', undo: 'credit_quota' }\n]\nasync function compensate(fromIndex, ctx) {\n  for (let i = fromIndex; i >= 0; i--)\n    await runOnce(STEPS[i].undo, { ...ctx, idempotencyKey: `${ctx.runId}:undo:${i}` })\n}",
             "note": "逆序补偿 + 每个 undo 自带幂等键；失败续做时可以安全重复调用 compensate。"
           },
           "_eid": "deep-070-c0"
@@ -1141,7 +1141,7 @@
           "code": {
             "title": "按游标补事件，而不是全量重放",
             "lang": "js",
-            "body": "const bus = createTaskBus('r-7')\nbus.submit({ task: '季度汇报' }).transition('working').toolStart('fetch_sales', 'c1')\nconst missed = bus.replay(3)   // 客户端只收 step >= 3 的增量\nbus.summary()                  // { state, eventCount, types } 用于核对状态与事件是否一致",
+            "body": "const bus = createTaskBus('r-7')\nbus.submit({ task: '季度汇报' }).transition('working').toolStart('fetch_sales', 'c1')\nconst missed = bus.replay(3) // 客户端只收 step >= 3 的增量\nbus.summary() // { state, eventCount, types } 用于核对状态与事件是否一致",
             "note": "summary() 里的 state 与最后一条 STATE_DELTA.to 必须相等，这是第 088 讲的重放断言。"
           },
           "_eid": "deep-071-c1"
@@ -1378,7 +1378,7 @@
           "kind": "code",
           "title": "局部重做的入口",
           "lang": "ts",
-          "code": "async function redo(runId: string, slideId: string, instruction: string) {\n  const state = await checkpointer.load(runId);\n  const affected = markStale(slideId, state.artifacts);\n  const next = { ...state, version: state.version + 1, instruction, artifacts: affected };\n  await queue.enqueue({ runId, from: slideId, idempotencyKey: `${runId}:${slideId}:${next.version}` });\n  return { runId, version: next.version, affected: affected.filter(a => a.status === 'stale').length };\n}",
+          "code": "async function redo(runId: string, slideId: string, instruction: string) {\n  const state = await checkpointer.load(runId)\n  const affected = markStale(slideId, state.artifacts)\n  const next = {\n    ...state,\n    version: state.version + 1,\n    instruction,\n    artifacts: affected\n  }\n  await queue.enqueue({\n    runId,\n    from: slideId,\n    idempotencyKey: `${runId}:${slideId}:${next.version}`\n  })\n  return {\n    runId,\n    version: next.version,\n    affected: affected.filter(a => a.status === 'stale').length\n  }\n}",
           "note": "局部重做是新版本的一次新执行，不是修改历史结果。"
         },
         {

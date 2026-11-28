@@ -48,7 +48,7 @@
           "code": {
             "title": "把框架当可替换的一层",
             "lang": "js",
-            "body": "// 业务资产：与框架无关，永远自己持有\nconst policy = { tools: TOOLS, budget: { maxSteps: 8 }, verify, trace, evalSuite }\n// 框架适配：换框架只改这一层\nconst runner = createRunner(policy)   // create_agent / LangGraph / 自研 Runtime\nconst out = await runner.invoke({ messages, identity })",
+            "body": "// 业务资产：与框架无关，永远自己持有\nconst policy = { tools: TOOLS, budget: { maxSteps: 8 }, verify, trace, evalSuite }\n// 框架适配：换框架只改这一层\nconst runner = createRunner(policy) // create_agent / LangGraph / 自研 Runtime\nconst out = await runner.invoke({ messages, identity })",
             "note": "examples/atlas/runtime.mjs 是「自研 Runtime」那一档的参考实现，用来对照框架接管了什么。"
           },
           "_eid": "deep-057-c1"
@@ -187,7 +187,7 @@
           "code": {
             "title": "统一约定下的三个组件",
             "lang": "js",
-            "body": "const prompt = { invoke: ({ question }) => [\n  { role: 'system', content: '只依据资料回答' },\n  { role: 'user', content: question } ] }\nconst model = { invoke: async (messages) => llm(messages) }\nconst parser = { invoke: (msg) => String(msg.content ?? '').trim() }\n// 三者都能被同一套 pipe / withFallback / batch 包装",
+            "body": "const prompt = {\n  invoke: ({ question }) => [\n    { role: 'system', content: '只依据资料回答' },\n    { role: 'user', content: question }\n  ]\n}\nconst model = { invoke: async messages => llm(messages) }\nconst parser = { invoke: msg => String(msg.content ?? '').trim() }\n// 三者都能被同一套 pipe / withFallback / batch 包装",
             "note": "这里用最朴素的形状演示协议；真实框架里 Runnable 还带配置传播与流式事件。"
           },
           "_eid": "deep-058-c0"
@@ -205,7 +205,7 @@
           "kind": "code",
           "title": "同一接口，三种用法",
           "lang": "ts",
-          "code": "const chain = prompt.pipe(model).pipe(parser);\nawait chain.invoke({ question: '什么是 Agent？' });\nawait chain.batch([{ question: 'A' }, { question: 'B' }], { maxConcurrency: 2 });\nfor await (const chunk of await chain.stream({ question: '解释 MCP' })) {\n  process.stdout.write(String(chunk));\n}",
+          "code": "const chain = prompt.pipe(model).pipe(parser)\nawait chain.invoke({ question: '什么是 Agent？' })\nawait chain.batch([{ question: 'A' }, { question: 'B' }], { maxConcurrency: 2 })\nfor await (const chunk of await chain.stream({ question: '解释 MCP' })) {\n  process.stdout.write(String(chunk))\n}",
           "note": "stream 是后面做「思考过程可视化」的基础。"
         },
         {
@@ -300,7 +300,7 @@
           "code": {
             "title": "管道 + 回退 + 显式埋点",
             "lang": "js",
-            "body": "const traced = (name, runnable) => ({\n  async invoke(input, opts) {\n    const t = Date.now()\n    try { return await runnable.invoke(input, opts) }\n    finally { trace.emit({ step, type: 'component', name, ms: Date.now() - t }) }\n  }\n})\nconst chain = traced('prompt', prompt)\n  .pipe(traced('model', model).withFallback(fallbackModel))\n  .pipe(traced('parser', parser))",
+            "body": "const traced = (name, runnable) => ({\n  async invoke(input, opts) {\n    const t = Date.now()\n    try {\n      return await runnable.invoke(input, opts)\n    } finally {\n      trace.emit({ step, type: 'component', name, ms: Date.now() - t })\n    }\n  }\n})\nconst chain = traced('prompt', prompt)\n  .pipe(traced('model', model).withFallback(fallbackModel))\n  .pipe(traced('parser', parser))",
             "note": "finally 里埋点，失败也留痕；与第 031 讲的审计写法一致。"
           },
           "_eid": "deep-059-c0"
@@ -324,7 +324,7 @@
           "code": {
             "title": "带并发上限的批量调用",
             "lang": "js",
-            "body": "const results = await chain.batch(inputs, { maxConcurrency: 5, returnExceptions: true })\nconst failed = results.filter(r => r instanceof Error)\ntrace.emit({ type: 'batch', total: results.length, failed: failed.length })\nif (failed.length) return { partial: true, succeeded: results.filter(r => !(r instanceof Error)) }",
+            "body": "const results = await chain.batch(inputs, { maxConcurrency: 5, returnExceptions: true })\nconst failed = results.filter(r => r instanceof Error)\ntrace.emit({ type: 'batch', total: results.length, failed: failed.length })\nif (failed.length)\n  return { partial: true, succeeded: results.filter(r => !(r instanceof Error)) }",
             "note": "returnExceptions 让单条失败不拖垮整批，与第 020 讲的部分失败处理一致。"
           },
           "_eid": "deep-059-c2"
@@ -333,7 +333,7 @@
           "kind": "code",
           "title": "并行分支 + 回退",
           "lang": "ts",
-          "code": "const chain = RunnableSequence.from([\n  {\n    policy: retriever.pipe(promptA).pipe(model),\n    orders: RunnableLambda.from(lookupOrders),\n    question: (input) => input.question\n  },\n  promptB.withFallbacks([simplePrompt]),\n  model.withRetry({ stopAfterAttempt: 2 }),\n  new JsonOutputParser()\n]);\nconst result = await chain.invoke({ question }, { callbacks: [tracer], tags: ['lesson-059'] });",
+          "code": "const chain = RunnableSequence.from([\n  {\n    policy: retriever.pipe(promptA).pipe(model),\n    orders: RunnableLambda.from(lookupOrders),\n    question: input => input.question\n  },\n  promptB.withFallbacks([simplePrompt]),\n  model.withRetry({ stopAfterAttempt: 2 }),\n  new JsonOutputParser()\n])\nconst result = await chain.invoke(\n  { question },\n  { callbacks: [tracer], tags: ['lesson-059'] }\n)",
           "note": "并行分支会在进入下一节点前合并结果；tags 让 Trace 可按实验分组。"
         },
         {
@@ -495,7 +495,7 @@
           "code": {
             "title": "编译前后各看一次结构",
             "lang": "js",
-            "body": "const agent = create_agent({ model, tools: TOOLS, systemPrompt, checkpointer })\nconsole.log(agent.nodes)        // 应含 model / tools / __end__\nconst out = await agent.invoke({ messages }, { configurable: { thread_id } })\n// 与自研 Runtime 对照：examples/atlas/runtime.mjs 的六处确定性保证是否都还在",
+            "body": "const agent = create_agent({ model, tools: TOOLS, systemPrompt, checkpointer })\nconsole.log(agent.nodes) // 应含 model / tools / __end__\nconst out = await agent.invoke({ messages }, { configurable: { thread_id } })\n// 与自研 Runtime 对照：examples/atlas/runtime.mjs 的六处确定性保证是否都还在",
             "note": "thread_id 传进 configurable，是第 050 讲检查点在框架侧的落法。"
           },
           "_eid": "deep-060-c0"
@@ -563,7 +563,7 @@
           "kind": "code",
           "title": "createAgent 的 state schema（示意）",
           "lang": "ts",
-          "code": "const State = Annotation.Root({\n  messages: Annotation<Msg[]>({ reducer: appendOrReplace, default: () => [] }),\n  tenantId: Annotation<string>({ reducer: keepFromServer, default: () => '' }),\n  remainingSteps: Annotation<number>({ reducer: (a, b) => b, default: () => 8 })\n});\n// tenantId 只能由应用注入，reducer 不接受模型写入",
+          "code": "const State = Annotation.Root({\n  messages: Annotation<Msg[]>({ reducer: appendOrReplace, default: () => [] }),\n  tenantId: Annotation<string>({ reducer: keepFromServer, default: () => '' }),\n  remainingSteps: Annotation<number>({ reducer: (a, b) => b, default: () => 8 })\n})\n// tenantId 只能由应用注入，reducer 不接受模型写入",
           "note": "业务字段能不能带进图，取决于 state schema 与 reducer，而不是提示词。"
         },
         {
@@ -686,7 +686,7 @@
           "kind": "code",
           "title": "流式事件里能读到什么",
           "lang": "ts",
-          "code": "for await (const [mode, chunk] of await graph.stream(input, { streamMode: ['updates', 'messages'] })) {\n  if (mode === 'messages') renderToken(chunk);        // 逐 Token 输出\n  if (mode === 'updates') console.log('节点状态更新:', Object.keys(chunk));\n}",
+          "code": "for await (const [mode, chunk] of await graph.stream(input, {\n  streamMode: ['updates', 'messages']\n})) {\n  if (mode === 'messages') renderToken(chunk) // 逐 Token 输出\n  if (mode === 'updates') console.log('节点状态更新:', Object.keys(chunk))\n}",
           "note": "updates 适合做「思考过程」展示，messages 适合做逐字输出。"
         },
         {
@@ -780,7 +780,7 @@
           "code": {
             "title": "围栏 + 计量的中间件骨架",
             "lang": "js",
-            "body": "const guard = {\n  before_model(s) {\n    if (s.tokens > BUDGET) throw new GuardError('TOKEN_LIMIT')\n    return { ...s, messages: injectConstraints(s.messages) }\n  },\n  wrap_tool_call(call, next, ctx) {\n    if (!ALLOWED.has(call.name)) return fail('FORBIDDEN')\n    return next({ ...call, idempotencyKey: `${ctx.runId}:${call.name}` })\n  },\n  after_agent(s) { trace.emit({ type: 'bill', ...costBill(s.steps) }); return verify(s) }\n}",
+            "body": "const guard = {\n  before_model(s) {\n    if (s.tokens > BUDGET) throw new GuardError('TOKEN_LIMIT')\n    return { ...s, messages: injectConstraints(s.messages) }\n  },\n  wrap_tool_call(call, next, ctx) {\n    if (!ALLOWED.has(call.name)) return fail('FORBIDDEN')\n    return next({ ...call, idempotencyKey: `${ctx.runId}:${call.name}` })\n  },\n  after_agent(s) {\n    trace.emit({ type: 'bill', ...costBill(s.steps) })\n    return verify(s)\n  }\n}",
             "note": "第 080 讲会把这个骨架写成完整可运行版，并用 Scorecard 展示各维度分数。"
           },
           "_eid": "deep-062-c0"
@@ -804,7 +804,7 @@
           "code": {
             "title": "计量一致性断言",
             "lang": "js",
-            "body": "const observed = trace.events\n  .filter(e => e.type === 'model.call').reduce((n, e) => n + e.tokens, 0)\nconst bill = costBill(steps)\nconsole.assert(observed === bill.modelTokens,\n  `埋点漏记 ${bill.modelTokens - observed} tokens`)",
+            "body": "const observed = trace.events\n  .filter(e => e.type === 'model.call')\n  .reduce((n, e) => n + e.tokens, 0)\nconst bill = costBill(steps)\nconsole.assert(\n  observed === bill.modelTokens,\n  `埋点漏记 ${bill.modelTokens - observed} tokens`\n)",
             "note": "失败分支也要 emit model.call，否则重试调用会成为账单黑洞。"
           },
           "_eid": "deep-062-c2"
@@ -854,7 +854,7 @@
           "kind": "code",
           "title": "一个预算中间件",
           "lang": "ts",
-          "code": "const budgetGuard = createMiddleware({\n  name: 'budget-guard',\n  beforeModel: async (state, ctx) => {\n    if (state.stepCount >= ctx.config.MAX_STEPS) throw new BudgetError('STEP_LIMIT');\n    if (state.totalTokens > ctx.config.MAX_TOKENS) throw new BudgetError('TOKEN_LIMIT');\n    return state;\n  },\n  wrapToolCall: async (call, next, ctx) => {\n    const t0 = Date.now();\n    const res = await next(call);\n    ctx.trace.tool({ name: call.name, ms: Date.now() - t0, ok: res.ok });\n    return res;\n  }\n});",
+          "code": "const budgetGuard = createMiddleware({\n  name: 'budget-guard',\n  beforeModel: async (state, ctx) => {\n    if (state.stepCount >= ctx.config.MAX_STEPS) throw new BudgetError('STEP_LIMIT')\n    if (state.totalTokens > ctx.config.MAX_TOKENS) throw new BudgetError('TOKEN_LIMIT')\n    return state\n  },\n  wrapToolCall: async (call, next, ctx) => {\n    const t0 = Date.now()\n    const res = await next(call)\n    ctx.trace.tool({ name: call.name, ms: Date.now() - t0, ok: res.ok })\n    return res\n  }\n})",
           "note": "中间件抛出的错误要能被 Runtime 分类，而不是变成一串看不懂的堆栈。"
         },
         {
@@ -959,7 +959,7 @@
           "code": {
             "title": "状态定义与条件边",
             "lang": "js",
-            "body": "const State = Annotation.Root({\n  messages: Annotation(reducerAppend),        // 追加，不覆盖\n  approval: Annotation({ reducer: (a, b) => b ?? a }),\n  revision: Annotation({ reducer: (a, b) => b ?? a })\n})\ngraph.addNode('human_review', waitForHuman)\ngraph.addConditionalEdges('human_review', s =>\n  s.approval === 'rejected' ? 'calculate' : 'publish')",
+            "body": "const State = Annotation.Root({\n  messages: Annotation(reducerAppend), // 追加，不覆盖\n  approval: Annotation({ reducer: (a, b) => b ?? a }),\n  revision: Annotation({ reducer: (a, b) => b ?? a })\n})\ngraph.addNode('human_review', waitForHuman)\ngraph.addConditionalEdges('human_review', s =>\n  s.approval === 'rejected' ? 'calculate' : 'publish'\n)",
             "note": "reducer 写错是状态图最常见的静默 bug：症状是「历史莫名只剩最后一条」。"
           },
           "_eid": "deep-063-c0"
@@ -983,7 +983,7 @@
           "code": {
             "title": "状态图跑完后的历史完整性断言",
             "lang": "js",
-            "body": "const final = await graph.invoke(initial, { configurable: { thread_id } })\nconst appended = trace.events.filter(e => e.type === 'node.append').length\nconsole.assert(final.messages.length === initial.messages.length + appended,\n  'Reducer 可能把 messages 覆盖掉了')\nconsole.assert(final.messages.at(-1).role === 'assistant')",
+            "body": "const final = await graph.invoke(initial, { configurable: { thread_id } })\nconst appended = trace.events.filter(e => e.type === 'node.append').length\nconsole.assert(\n  final.messages.length === initial.messages.length + appended,\n  'Reducer 可能把 messages 覆盖掉了'\n)\nconsole.assert(final.messages.at(-1).role === 'assistant')",
             "note": "第二个断言确认最后一条是模型输出，而不是被某个工具节点覆盖。"
           },
           "_eid": "deep-063-c2"
@@ -992,7 +992,7 @@
           "kind": "code",
           "title": "一张最小审核图",
           "lang": "ts",
-          "code": "const graph = new StateGraph(OrderState)\n  .addNode('triage', triage)\n  .addNode('expert', answerWithRag)\n  .addNode('approve', humanApproval)\n  .addNode('commit', writeBack)\n  .addEdge(START, 'triage')\n  .addConditionalEdges('triage', r => r.risky ? 'approve' : 'expert')\n  .addEdge('approve', 'commit')\n  .addEdge('expert', END);\n\nconst app = graph.compile({ checkpointer, interruptBefore: ['approve'] });",
+          "code": "const graph = new StateGraph(OrderState)\n  .addNode('triage', triage)\n  .addNode('expert', answerWithRag)\n  .addNode('approve', humanApproval)\n  .addNode('commit', writeBack)\n  .addEdge(START, 'triage')\n  .addConditionalEdges('triage', r => (r.risky ? 'approve' : 'expert'))\n  .addEdge('approve', 'commit')\n  .addEdge('expert', END)\n\nconst app = graph.compile({ checkpointer, interruptBefore: ['approve'] })",
           "note": "interruptBefore 让「等待人工」成为图的一等公民，而不是靠 sleep 轮询。"
         },
         {

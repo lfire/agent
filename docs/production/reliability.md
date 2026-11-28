@@ -36,8 +36,8 @@ SLO（服务等级指标）要绑定动作而不只是阈值：成功率下降�
 ```js
 const SLO = {
   successRate: { min: 0.99, action: 'rollback' },
-  p95Ms:       { max: 8000, action: 'inspect_queue_and_tools' },
-  authBlocks:  { maxDelta: 3, action: 'tighten_allowlist_and_hunt_injection' },
+  p95Ms: { max: 8000, action: 'inspect_queue_and_tools' },
+  authBlocks: { maxDelta: 3, action: 'tighten_allowlist_and_hunt_injection' },
   costPerTask: { max: 0.12, action: 'freeze_new_rollout' }
 }
 ```

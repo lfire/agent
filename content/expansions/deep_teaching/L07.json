@@ -20,7 +20,7 @@
           "code": {
             "title": "把框架当可替换的一层",
             "lang": "js",
-            "body": "// 业务资产：与框架无关，永远自己持有\nconst policy = { tools: TOOLS, budget: { maxSteps: 8 }, verify, trace, evalSuite }\n// 框架适配：换框架只改这一层\nconst runner = createRunner(policy)   // create_agent / LangGraph / 自研 Runtime\nconst out = await runner.invoke({ messages, identity })",
+            "body": "// 业务资产：与框架无关，永远自己持有\nconst policy = { tools: TOOLS, budget: { maxSteps: 8 }, verify, trace, evalSuite }\n// 框架适配：换框架只改这一层\nconst runner = createRunner(policy) // create_agent / LangGraph / 自研 Runtime\nconst out = await runner.invoke({ messages, identity })",
             "note": "examples/atlas/runtime.mjs 是「自研 Runtime」那一档的参考实现，用来对照框架接管了什么。"
           }
         }
@@ -38,7 +38,7 @@
           "code": {
             "title": "统一约定下的三个组件",
             "lang": "js",
-            "body": "const prompt = { invoke: ({ question }) => [\n  { role: 'system', content: '只依据资料回答' },\n  { role: 'user', content: question } ] }\nconst model = { invoke: async (messages) => llm(messages) }\nconst parser = { invoke: (msg) => String(msg.content ?? '').trim() }\n// 三者都能被同一套 pipe / withFallback / batch 包装",
+            "body": "const prompt = {\n  invoke: ({ question }) => [\n    { role: 'system', content: '只依据资料回答' },\n    { role: 'user', content: question }\n  ]\n}\nconst model = { invoke: async messages => llm(messages) }\nconst parser = { invoke: msg => String(msg.content ?? '').trim() }\n// 三者都能被同一套 pipe / withFallback / batch 包装",
             "note": "这里用最朴素的形状演示协议；真实框架里 Runnable 还带配置传播与流式事件。"
           }
         },
@@ -63,7 +63,7 @@
           "code": {
             "title": "管道 + 回退 + 显式埋点",
             "lang": "js",
-            "body": "const traced = (name, runnable) => ({\n  async invoke(input, opts) {\n    const t = Date.now()\n    try { return await runnable.invoke(input, opts) }\n    finally { trace.emit({ step, type: 'component', name, ms: Date.now() - t }) }\n  }\n})\nconst chain = traced('prompt', prompt)\n  .pipe(traced('model', model).withFallback(fallbackModel))\n  .pipe(traced('parser', parser))",
+            "body": "const traced = (name, runnable) => ({\n  async invoke(input, opts) {\n    const t = Date.now()\n    try {\n      return await runnable.invoke(input, opts)\n    } finally {\n      trace.emit({ step, type: 'component', name, ms: Date.now() - t })\n    }\n  }\n})\nconst chain = traced('prompt', prompt)\n  .pipe(traced('model', model).withFallback(fallbackModel))\n  .pipe(traced('parser', parser))",
             "note": "finally 里埋点，失败也留痕；与第 031 讲的审计写法一致。"
           }
         },
@@ -88,7 +88,7 @@
           "code": {
             "title": "编译前后各看一次结构",
             "lang": "js",
-            "body": "const agent = create_agent({ model, tools: TOOLS, systemPrompt, checkpointer })\nconsole.log(agent.nodes)        // 应含 model / tools / __end__\nconst out = await agent.invoke({ messages }, { configurable: { thread_id } })\n// 与自研 Runtime 对照：examples/atlas/runtime.mjs 的六处确定性保证是否都还在",
+            "body": "const agent = create_agent({ model, tools: TOOLS, systemPrompt, checkpointer })\nconsole.log(agent.nodes) // 应含 model / tools / __end__\nconst out = await agent.invoke({ messages }, { configurable: { thread_id } })\n// 与自研 Runtime 对照：examples/atlas/runtime.mjs 的六处确定性保证是否都还在",
             "note": "thread_id 传进 configurable，是第 050 讲检查点在框架侧的落法。"
           }
         },
@@ -138,7 +138,7 @@
           "code": {
             "title": "围栏 + 计量的中间件骨架",
             "lang": "js",
-            "body": "const guard = {\n  before_model(s) {\n    if (s.tokens > BUDGET) throw new GuardError('TOKEN_LIMIT')\n    return { ...s, messages: injectConstraints(s.messages) }\n  },\n  wrap_tool_call(call, next, ctx) {\n    if (!ALLOWED.has(call.name)) return fail('FORBIDDEN')\n    return next({ ...call, idempotencyKey: `${ctx.runId}:${call.name}` })\n  },\n  after_agent(s) { trace.emit({ type: 'bill', ...costBill(s.steps) }); return verify(s) }\n}",
+            "body": "const guard = {\n  before_model(s) {\n    if (s.tokens > BUDGET) throw new GuardError('TOKEN_LIMIT')\n    return { ...s, messages: injectConstraints(s.messages) }\n  },\n  wrap_tool_call(call, next, ctx) {\n    if (!ALLOWED.has(call.name)) return fail('FORBIDDEN')\n    return next({ ...call, idempotencyKey: `${ctx.runId}:${call.name}` })\n  },\n  after_agent(s) {\n    trace.emit({ type: 'bill', ...costBill(s.steps) })\n    return verify(s)\n  }\n}",
             "note": "第 080 讲会把这个骨架写成完整可运行版，并用 Scorecard 展示各维度分数。"
           }
         },
@@ -163,7 +163,7 @@
           "code": {
             "title": "状态定义与条件边",
             "lang": "js",
-            "body": "const State = Annotation.Root({\n  messages: Annotation(reducerAppend),        // 追加，不覆盖\n  approval: Annotation({ reducer: (a, b) => b ?? a }),\n  revision: Annotation({ reducer: (a, b) => b ?? a })\n})\ngraph.addNode('human_review', waitForHuman)\ngraph.addConditionalEdges('human_review', s =>\n  s.approval === 'rejected' ? 'calculate' : 'publish')",
+            "body": "const State = Annotation.Root({\n  messages: Annotation(reducerAppend), // 追加，不覆盖\n  approval: Annotation({ reducer: (a, b) => b ?? a }),\n  revision: Annotation({ reducer: (a, b) => b ?? a })\n})\ngraph.addNode('human_review', waitForHuman)\ngraph.addConditionalEdges('human_review', s =>\n  s.approval === 'rejected' ? 'calculate' : 'publish'\n)",
             "note": "reducer 写错是状态图最常见的静默 bug：症状是「历史莫名只剩最后一条」。"
           }
         },

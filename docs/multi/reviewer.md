@@ -70,13 +70,13 @@ return { status: 'rework', attempt: attempt + 1, issues: current.issues }
 
 ```ts
 for (let round = 0; round < MAX_REWORK; round++) {
-  const review = await reviewer.check(artifact, contract);
-  if (review.passed) return artifact;
-  if (sameIssues(review.issues, lastIssues)) return escalate(review);   // 无进展
-  lastIssues = review.issues;
-  artifact = await subagent.revise(contract, review.issues);            // 只带驳回项
+  const review = await reviewer.check(artifact, contract)
+  if (review.passed) return artifact
+  if (sameIssues(review.issues, lastIssues)) return escalate(review) // 无进展
+  lastIssues = review.issues
+  artifact = await subagent.revise(contract, review.issues) // 只带驳回项
 }
-return escalate({ reason: 'REWORK_LIMIT' });
+return escalate({ reason: 'REWORK_LIMIT' })
 ```
 
 > 驳回理由越具体，返工成本越低；「再改好一点」只会浪费预算。

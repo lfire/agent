@@ -57,15 +57,15 @@ async run(from = 0, approved = true) {
 
 ```ts
 async function durableNode(task, state) {
-  const key = `${state.run_id}:${task.id}:${state.version}`;
-  const done = await effects.get(key);
-  if (done) return { ...state, skipped: task.id };     // 已生效，直接复用结果
-  const result = await runWithTimeout(task);
+  const key = `${state.run_id}:${task.id}:${state.version}`
+  const done = await effects.get(key)
+  if (done) return { ...state, skipped: task.id } // 已生效，直接复用结果
+  const result = await runWithTimeout(task)
   await db.transaction(async tx => {
-    await effects.put(key, result, tx);                 // 副作用记录
-    await checkpointer.save(task.id, state, tx);       // 状态与副作用同事务
-  });
-  return state;
+    await effects.put(key, result, tx) // 副作用记录
+    await checkpointer.save(task.id, state, tx) // 状态与副作用同事务
+  })
+  return state
 }
 ```
 

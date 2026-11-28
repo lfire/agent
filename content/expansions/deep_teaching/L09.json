@@ -63,7 +63,7 @@
           "code": {
             "title": "匹配后收窄工具清单",
             "lang": "js",
-            "body": "const skill = match(task, registry, { max: 1 })\nif (!skill) return toolsList(identity)\nconst allowed = new Set(skill.allowed_tools)\nreturn toolsList(identity).filter(t => allowed.has(t.name))   // 硬收窄\n// 融合：把 skill.body 作为带标记的数据块插入，不改 system 硬约束",
+            "body": "const skill = match(task, registry, { max: 1 })\nif (!skill) return toolsList(identity)\nconst allowed = new Set(skill.allowed_tools)\nreturn toolsList(identity).filter(t => allowed.has(t.name)) // 硬收窄\n// 融合：把 skill.body 作为带标记的数据块插入，不改 system 硬约束",
             "note": "清单过滤之后仍要在 execute() 复验（第 030 讲），两处缺一不可。"
           }
         },
@@ -88,7 +88,7 @@
           "code": {
             "title": "技能版本记录与回滚开关",
             "lang": "js",
-            "body": "const release = {\n  skill: 'refund-audit', from: 'v3.2.0', to: 'v4.0.0',\n  diff: ['description 扩宽', '+query_invoice', '步骤 4→5'],\n  evalSet: 'skills-50@v6', baseline: 82, candidate: 76,\n  gate: 'REGRESSION:工具参数 -6', status: 'blocked', rollbackTo: 'v3.2.0'\n}\n// 已灰度时才需要真回滚：一键切回 rollbackTo，并用回归数据确认退化范围",
+            "body": "const release = {\n  skill: 'refund-audit',\n  from: 'v3.2.0',\n  to: 'v4.0.0',\n  diff: ['description 扩宽', '+query_invoice', '步骤 4→5'],\n  evalSet: 'skills-50@v6',\n  baseline: 82,\n  candidate: 76,\n  gate: 'REGRESSION:工具参数 -6',\n  status: 'blocked',\n  rollbackTo: 'v3.2.0'\n}\n// 已灰度时才需要真回滚：一键切回 rollbackTo，并用回归数据确认退化范围",
             "note": "「回滚」与「沉淀」是两个动作：前者切回旧版，后者把反复成功的解法抽象成新技能。"
           }
         },
@@ -152,7 +152,7 @@
           "code": {
             "title": "回注路径引用，而不是原始大对象",
             "lang": "js",
-            "body": "const ref = await workspace.write(runId, 'sales', rows, { version: 2 })\nmessages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({\n  ok: true, ref, rowCount: rows.length,\n  columns: ['date','region','amount'], checksum: ref.checksum,\n  preview: rows.slice(0, 3)\n})})",
+            "body": "const ref = await workspace.write(runId, 'sales', rows, { version: 2 })\nmessages.push({\n  role: 'tool',\n  tool_call_id: call.id,\n  content: JSON.stringify({\n    ok: true,\n    ref,\n    rowCount: rows.length,\n    columns: ['date', 'region', 'amount'],\n    checksum: ref.checksum,\n    preview: rows.slice(0, 3)\n  })\n})",
             "note": "preview 只留 3 行；checksum 让下游能确认读到的确实是这一版。"
           }
         },
@@ -177,7 +177,7 @@
           "code": {
             "title": "收束前的清单断言",
             "lang": "js",
-            "body": "const todos = await workspace.read(`todos@${runId}`)\nconst unfinished = todos.filter(t => t.status !== 'done' && t.status !== 'skipped-with-reason')\nif (unfinished.length) return { ok: false, code: 'TODOS_INCOMPLETE', unfinished }\n// skipped-with-reason 必须带理由，避免模型用「跳过」掩盖漏做",
+            "body": "const todos = await workspace.read(`todos@${runId}`)\nconst unfinished = todos.filter(\n  t => t.status !== 'done' && t.status !== 'skipped-with-reason'\n)\nif (unfinished.length) return { ok: false, code: 'TODOS_INCOMPLETE', unfinished }\n// skipped-with-reason 必须带理由，避免模型用「跳过」掩盖漏做",
             "note": "把这条断言接到第 044 讲的完成判据上，长任务漏项就能被程序拦住。"
           }
         },

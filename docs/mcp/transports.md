@@ -39,8 +39,8 @@ SSE（服务端流式推送）适合服务器需要持续向 Client 推事件、
 
 ```js
 const prev = await server.taskStatus({ sessionId, requestId })
-if (prev.status === 'completed') return prev.result       // 已生效，不重发
-if (prev.status === 'running')  return await wait(prev)  // 在途，等结果
+if (prev.status === 'completed') return prev.result // 已生效，不重发
+if (prev.status === 'running') return await wait(prev) // 在途，等结果
 return await server.call('tools/call', { name, arguments, idempotencyKey })
 ```
 

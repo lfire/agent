@@ -32,11 +32,15 @@ description: 交付一个带权限、限流、审计与结构化错误的 MCP Se
 ```js
 async function handle(req, ctx) {
   if (!allowed(ctx.role, req.params.name)) return fail('FORBIDDEN')
-  if (!rateLimit(ctx.sessionId, req.params.name)) return fail('RESOURCE_EXHAUSTED', '请稍后重试', true)
+  if (!rateLimit(ctx.sessionId, req.params.name))
+    return fail('RESOURCE_EXHAUSTED', '请稍后重试', true)
   if (JSON.stringify(req.params.arguments).length > 64_000) return fail('TOO_LARGE')
   const t = Date.now()
-  try { return await execute(req.params, ctx) }
-  finally { audit.write({ ...redact(req.params), ms: Date.now() - t, session: ctx.sessionId }) }
+  try {
+    return await execute(req.params, ctx)
+  } finally {
+    audit.write({ ...redact(req.params), ms: Date.now() - t, session: ctx.sessionId })
+  }
 }
 ```
 
@@ -56,13 +60,14 @@ async function handle(req, ctx) {
 
 ```ts
 function assertReadOnly(sql: string) {
-  const ast = parse(sql);
-  if (ast.type !== 'select') throw new McpError('ONLY_SELECT');
-  if (ast.tables.some(t => !ALLOWED_TABLES.has(t.name))) throw new McpError('TABLE_FORBIDDEN');
-  if (!ast.where) throw new McpError('WHERE_REQUIRED');       // 防全表扫描
-  return sql;
+  const ast = parse(sql)
+  if (ast.type !== 'select') throw new McpError('ONLY_SELECT')
+  if (ast.tables.some(t => !ALLOWED_TABLES.has(t.name)))
+    throw new McpError('TABLE_FORBIDDEN')
+  if (!ast.where) throw new McpError('WHERE_REQUIRED') // 防全表扫描
+  return sql
 }
-const rows = await db.query(assertReadOnly(args.sql), { maxRows: 200, timeoutMs: 3000 });
+const rows = await db.query(assertReadOnly(args.sql), { maxRows: 200, timeoutMs: 3000 })
 ```
 
 > 静态解析 + 数据库只读账号 + 行数上限，三者叠加才算受控执行。

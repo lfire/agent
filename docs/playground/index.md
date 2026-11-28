@@ -172,7 +172,7 @@ const checks = [
   'table enhancement',
   'lightbox zoom',
   'local search',
-  'dark mode',
+  'dark mode'
 ]
 
 function report(items: string[]): string {

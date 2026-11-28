@@ -41,9 +41,12 @@ manage_order({ action: 'refund', id: '9527', data: '299' })
 // 好：语义单一、类型明确、写操作带幂等键
 register('refund', {
   scope: ['supervisor'],
-  schema: { type: 'object',
+  schema: {
+    type: 'object',
     properties: { id: { type: 'string' }, amount: { type: 'number' } },
-    required: ['id', 'amount'], additionalProperties: false },
+    required: ['id', 'amount'],
+    additionalProperties: false
+  },
   run: async (a, ctx) => ledger.refund(ctx.idempotencyKey, a.id, a.amount)
 })
 ```

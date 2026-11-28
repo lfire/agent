@@ -40,7 +40,7 @@ description: 能用一张决策清单否掉伪需求，也能为真实需求写�
 **把指标直接写成发布门禁**
 
 ```js
-const gate = (r) => ({
+const gate = r => ({
   grounded: r.groundedRate >= 0.85 && r.fabricated === 0,
   cost: r.costPerTask <= 0.12,
   latency: r.p95Ms <= 8000,

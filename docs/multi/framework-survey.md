@@ -52,9 +52,14 @@ AutoGen 一类偏「对话式协商」：Agent 通过消息互相讨论，适合
 ```js
 for (const impl of [autoGenRunner, crewRunner, sopRunner]) {
   const r = await runEvalSuite(impl, FIXTURES_20)
-  console.log({ impl: impl.name, hops: r.avgHops, p95: r.p95Ms,
-    tokens: r.totalTokens, deterministic: r.sameOnRerun,
-    gate: gate(r.results, baseline) })
+  console.log({
+    impl: impl.name,
+    hops: r.avgHops,
+    p95: r.p95Ms,
+    tokens: r.totalTokens,
+    deterministic: r.sameOnRerun,
+    gate: gate(r.results, baseline)
+  })
 }
 ```
 

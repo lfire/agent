@@ -32,13 +32,21 @@ stdio 传输用标准输入输出传 JSON-RPC 消息，一条消息一行、以�
 ```js
 import readline from 'node:readline'
 const rl = readline.createInterface({ input: process.stdin })
-function send(msg) { process.stdout.write(JSON.stringify(msg) + '\n') }
+function send(msg) {
+  process.stdout.write(JSON.stringify(msg) + '\n')
+}
 rl.on('line', line => {
   const req = JSON.parse(line)
   if (req.method === 'initialize')
-    send({ jsonrpc: '2.0', id: req.id, result: {
-      protocolVersion: '2025-06-18', capabilities: { tools: {} },
-      serverInfo: { name: 'local-demo', version: '1.0' } } })
+    send({
+      jsonrpc: '2.0',
+      id: req.id,
+      result: {
+        protocolVersion: '2025-06-18',
+        capabilities: { tools: {} },
+        serverInfo: { name: 'local-demo', version: '1.0' }
+      }
+    })
   if (req.method === 'tools/list')
     send({ jsonrpc: '2.0', id: req.id, result: { tools: TOOLS } })
 })
@@ -56,23 +64,34 @@ rl.on('line', line => {
 **Server 侧（示意，可直接改造成真实工具）**
 
 ```ts
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { Server } from '@modelcontextprotocol/sdk/server/index.js'
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 
-const server = new Server({ name: 'local-files', version: '1.0.0' },
-  { capabilities: { tools: {} } });
+const server = new Server(
+  { name: 'local-files', version: '1.0.0' },
+  { capabilities: { tools: {} } }
+)
 
 server.setRequestHandler(ListToolsRequestSchema, async () => ({
-  tools: [{ name: 'read_file', description: '读取工作区内文本文件',
-    inputSchema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } }]
-}));
+  tools: [
+    {
+      name: 'read_file',
+      description: '读取工作区内文本文件',
+      inputSchema: {
+        type: 'object',
+        properties: { path: { type: 'string' } },
+        required: ['path']
+      }
+    }
+  ]
+}))
 
 server.setRequestHandler(CallToolRequestSchema, async req => {
-  if (req.params.name !== 'read_file') throw new Error('unknown tool');
-  return { content: [{ type: 'text', text: safeRead(req.params.arguments.path) }] };
-});
+  if (req.params.name !== 'read_file') throw new Error('unknown tool')
+  return { content: [{ type: 'text', text: safeRead(req.params.arguments.path) }] }
+})
 
-await server.connect(new StdioServerTransport());  // 日志一律走 stderr
+await server.connect(new StdioServerTransport()) // 日志一律走 stderr
 ```
 
 > `safeRead` 必须校验路径在允许的工作区根目录内。
@@ -80,12 +99,15 @@ await server.connect(new StdioServerTransport());  // 日志一律走 stderr
 **Client 侧：拉起、发现、调用**
 
 ```ts
-const transport = new StdioClientTransport({ command: 'node', args: ['./server.js'] });
-const client = new Client({ name: 'mini-agent', version: '1.0.0' });
-await client.connect(transport);
-const { tools } = await client.listTools();
-const result = await client.callTool({ name: 'read_file', arguments: { path: 'README.md' } });
-await client.close();   // 关掉子进程，避免僵尸进程
+const transport = new StdioClientTransport({ command: 'node', args: ['./server.js'] })
+const client = new Client({ name: 'mini-agent', version: '1.0.0' })
+await client.connect(transport)
+const { tools } = await client.listTools()
+const result = await client.callTool({
+  name: 'read_file',
+  arguments: { path: 'README.md' }
+})
+await client.close() // 关掉子进程，避免僵尸进程
 ```
 
 > Client 关闭时要确保子进程一起退出。

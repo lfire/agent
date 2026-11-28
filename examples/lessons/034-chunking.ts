@@ -5,18 +5,18 @@
 // 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
 
 function chunk(md: string, maxTokens = 480, overlap = 60) {
-  const sections = splitByHeading(md);           // 保留 heading path
-  const out = [];
+  const sections = splitByHeading(md) // 保留 heading path
+  const out = []
   for (const s of sections) {
-    let buf = '';
+    let buf = ''
     for (const para of s.paragraphs) {
       if (tokenCount(buf + para) > maxTokens) {
-        out.push({ text: buf, heading: s.path });
-        buf = tailOverlap(buf, overlap);
+        out.push({ text: buf, heading: s.path })
+        buf = tailOverlap(buf, overlap)
       }
-      buf += para + '\n';
+      buf += para + '\n'
     }
-    if (buf.trim()) out.push({ text: buf, heading: s.path });
+    if (buf.trim()) out.push({ text: buf, heading: s.path })
   }
-  return out.map((c, i) => ({ ...c, chunk_id: stableId(c) }));
+  return out.map((c, i) => ({ ...c, chunk_id: stableId(c) }))
 }

@@ -56,12 +56,12 @@ export async function execute(call, ctx) {
 
 ```ts
 server.setRequestHandler(CallToolRequestSchema, async (req, ctx) => {
-  const ability = await policy.allowed(ctx.identity, req.params.name);
-  if (!ability) throw new McpError('FORBIDDEN');      // 不能只靠 list 过滤
-  const args = schemaOf(req.params.name).parse(req.params.arguments);
-  assertScope(ability.scope, args);                   // 路径/租户/域名
-  return run(req.params.name, args, ctx.identity);
-});
+  const ability = await policy.allowed(ctx.identity, req.params.name)
+  if (!ability) throw new McpError('FORBIDDEN') // 不能只靠 list 过滤
+  const args = schemaOf(req.params.name).parse(req.params.arguments)
+  assertScope(ability.scope, args) // 路径/租户/域名
+  return run(req.params.name, args, ctx.identity)
+})
 ```
 
 > 身份从可信上下文取，永远不要读模型传来的 `userId`。
@@ -75,14 +75,18 @@ server.setRequestHandler(CallToolRequestSchema, async (req, ctx) => {
 ```ts
 server.setRequestHandler(CallToolRequestSchema, async (req, ctx) => {
   // 1) 能力层：不依赖 tools/list 的过滤结果
-  const ability = await policy.allowed(ctx.identity, req.params.name);
-  if (!ability) throw new McpError('FORBIDDEN');
+  const ability = await policy.allowed(ctx.identity, req.params.name)
+  if (!ability) throw new McpError('FORBIDDEN')
   // 2) 参数层：schema 解析 + 作用域断言
-  const args = schemaOf(req.params.name).parse(req.params.arguments);
-  assertScope(ability.scope, args);          // 路径前缀 / 只读 SQL / 域名白名单
+  const args = schemaOf(req.params.name).parse(req.params.arguments)
+  assertScope(ability.scope, args) // 路径前缀 / 只读 SQL / 域名白名单
   // 3) 身份注入：覆盖模型可能夹带的字段
-  return run(req.params.name, { ...args, tenantId: ctx.identity.tenantId }, ctx.identity);
-});
+  return run(
+    req.params.name,
+    { ...args, tenantId: ctx.identity.tenantId },
+    ctx.identity
+  )
+})
 ```
 
 > `examples/atlas/tools.mjs` 的 `execute()` 就是这段逻辑的可运行版。

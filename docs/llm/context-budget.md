@@ -33,7 +33,7 @@ description: 能为一轮 Agent 执行做预算分配，并在接近上限时选
 
 ```js
 function fit(messages, limit) {
-  const keep = messages.filter(m => m.role === 'system')  // 硬保留
+  const keep = messages.filter(m => m.role === 'system') // 硬保留
   const rest = messages.filter(m => m.role !== 'system')
   for (let i = 0; i < rest.length && tokens(keep) > limit * 0.8; i++) {
     if (rest[i].role === 'tool' && isReplayable(rest[i])) rest[i] = summarize(rest[i])
@@ -75,14 +75,20 @@ function fit(messages, limit) {
 **把上下文预算写成可检查的代码**
 
 ```ts
-type Budget = { limit: number; system: number; history: number; tools: number; reserve: number };
+type Budget = {
+  limit: number
+  system: number
+  history: number
+  tools: number
+  reserve: number
+}
 
 function check(b: Budget) {
-  const used = b.system + b.history + b.tools + b.reserve;
-  const free = b.limit - used;
-  if (free < 0) throw new Error('CONTEXT_OVERFLOW');
-  if (free / b.limit < 0.15) return { action: 'trim_or_summarize', free };
-  return { action: 'ok', free };
+  const used = b.system + b.history + b.tools + b.reserve
+  const free = b.limit - used
+  if (free < 0) throw new Error('CONTEXT_OVERFLOW')
+  if (free / b.limit < 0.15) return { action: 'trim_or_summarize', free }
+  return { action: 'ok', free }
 }
 ```
 

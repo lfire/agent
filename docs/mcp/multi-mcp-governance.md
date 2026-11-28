@@ -39,11 +39,18 @@ description: 能在十几个 MCP 服务同时在线时保持可控：动态注�
 
 ```js
 const entry = {
-  server_id: 'orders@2.4.1', capabilities: ['tools'],
-  healthy: true, consecutiveFailures: 0, weight: 100, owner: 'trade-team'
+  server_id: 'orders@2.4.1',
+  capabilities: ['tools'],
+  healthy: true,
+  consecutiveFailures: 0,
+  weight: 100,
+  owner: 'trade-team'
 }
 if (probe.toolsListMs > 1500 || !Array.isArray(probe.tools)) entry.consecutiveFailures++
-if (entry.consecutiveFailures >= 3) { entry.healthy = false; registry.markDown(entry.server_id) }
+if (entry.consecutiveFailures >= 3) {
+  entry.healthy = false
+  registry.markDown(entry.server_id)
+}
 ```
 
 > 探活打的是真实 `tools/list`；只做端口探活会漏掉「能连但不可用」这一类故障。

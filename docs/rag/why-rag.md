@@ -47,9 +47,11 @@ RAG 真正解决的是「知识在变、量大、需要引用来源」这三类�
 
 ```js
 export function retrieve(question, tenant, chunks = chunk(POLICY)) {
-  const allowed = chunks.filter(c => c.acl.includes(tenant))  // 先过滤
-  const scored = allowed.map(c => ({ c, score: score(question, c.text) }))
-    .filter(x => x.score >= 2).sort((a, b) => b.score - a.score)
+  const allowed = chunks.filter(c => c.acl.includes(tenant)) // 先过滤
+  const scored = allowed
+    .map(c => ({ c, score: score(question, c.text) }))
+    .filter(x => x.score >= 2)
+    .sort((a, b) => b.score - a.score)
   return scored.slice(0, 3).map(x => x.c)
 }
 ```

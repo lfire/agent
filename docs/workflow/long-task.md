@@ -44,8 +44,8 @@ description: 能把长任务放进可靠队列，并让用户始终知道进展
 ```js
 const bus = createTaskBus('r-7')
 bus.submit({ task: '季度汇报' }).transition('working').toolStart('fetch_sales', 'c1')
-const missed = bus.replay(3)   // 客户端只收 step >= 3 的增量
-bus.summary()                  // { state, eventCount, types } 用于核对状态与事件是否一致
+const missed = bus.replay(3) // 客户端只收 step >= 3 的增量
+bus.summary() // { state, eventCount, types } 用于核对状态与事件是否一致
 ```
 
 > `summary()` 里的 state 与最后一条 `STATE_DELTA.to` 必须相等，这是第 088 讲的重放断言。

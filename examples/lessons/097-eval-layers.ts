@@ -5,8 +5,8 @@
 // 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
 
 function gate(scores: Scores) {
-  if (scores.unauthorizedCalls > 0) return { pass: false, reason: 'SECURITY' };
-  if (scores.missingCitations > 0) return { pass: false, reason: 'CITATION' };
-  const weighted = average(scores.softMetrics);
-  return { pass: weighted >= 75, reason: weighted >= 75 ? 'OK' : 'REGRESSION' };
+  if (scores.unauthorizedCalls > 0) return { pass: false, reason: 'SECURITY' }
+  if (scores.missingCitations > 0) return { pass: false, reason: 'CITATION' }
+  const weighted = average(scores.softMetrics)
+  return { pass: weighted >= 75, reason: weighted >= 75 ? 'OK' : 'REGRESSION' }
 }

@@ -6,13 +6,17 @@
 
 class SkillRegistry {
   constructor(private dir: string) {}
-  index() { return readManifests(this.dir); }        // 只读 name + description
+  index() {
+    return readManifests(this.dir)
+  } // 只读 name + description
   match(task: string, topK = 1) {
-    return rankByRelevance(task, this.index()).slice(0, topK);
+    return rankByRelevance(task, this.index()).slice(0, topK)
   }
   compose(task: string) {
-    const skill = this.match(task)[0];
-    if (!skill) return systemPrompt(task);
-    return systemPrompt(task) + `\n\n## 已加载技能：${skill.name}\n` + readBody(skill.path);
+    const skill = this.match(task)[0]
+    if (!skill) return systemPrompt(task)
+    return (
+      systemPrompt(task) + `\n\n## 已加载技能：${skill.name}\n` + readBody(skill.path)
+    )
   }
 }

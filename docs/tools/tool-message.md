@@ -37,8 +37,11 @@ description: 能画出一次工具调用的完整时序，并处理乱序与并�
 const results = await Promise.all(reply.tool_calls.map(c => execute(c, ctx)))
 const byId = new Map(reply.tool_calls.map((c, i) => [c.id, results[i]]))
 for (const c of reply.tool_calls) {
-  messages.push({ role: 'tool', tool_call_id: c.id,
-                  content: JSON.stringify(byId.get(c.id)) })
+  messages.push({
+    role: 'tool',
+    tool_call_id: c.id,
+    content: JSON.stringify(byId.get(c.id))
+  })
 }
 ```
 
@@ -55,12 +58,15 @@ for (const c of reply.tool_calls) {
 **并发结果按 id 配对**
 
 ```ts
-const results = await Promise.all(calls.map(async c => ({
-  id: c.id, value: await execute(c)
-})));
+const results = await Promise.all(
+  calls.map(async c => ({
+    id: c.id,
+    value: await execute(c)
+  }))
+)
 // 必须按调用顺序回注，否则模型可能把 A 的结果当成 B 的
 for (const r of results) {
-  messages.push({ role: 'tool', tool_call_id: r.id, content: JSON.stringify(r.value) });
+  messages.push({ role: 'tool', tool_call_id: r.id, content: JSON.stringify(r.value) })
 }
 ```
 

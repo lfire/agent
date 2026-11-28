@@ -70,8 +70,8 @@ goal 只说「生成第 3 章正文」还不够：inputs 要给出大纲的 URI 
 
 ```js
 const r = schemaValidate(reply, contract.output_schema)
-if (!r.ok) return fail('STRUCTURED_ERROR',
-  `缺失或类型不符：${r.missing.join(', ')}`, true)
+if (!r.ok)
+  return fail('STRUCTURED_ERROR', `缺失或类型不符：${r.missing.join(', ')}`, true)
 // 回注给子 Agent，配额 1 次；第 2 次仍不合格则转人工
 ```
 
@@ -81,14 +81,18 @@ if (!r.ok) return fail('STRUCTURED_ERROR',
 
 ```ts
 const contract = {
-  task_id: 't3', goal: '生成第 3 章正文',
+  task_id: 't3',
+  goal: '生成第 3 章正文',
   inputs: [{ uri: 'ws://runs/r1/out/outline.md', version: 2 }],
-  output: { type: 'markdown', schema: { required: ['title', 'body', 'citations'] },
-    maxChars: 4000 },
+  output: {
+    type: 'markdown',
+    schema: { required: ['title', 'body', 'citations'] },
+    maxChars: 4000
+  },
   constraints: ['不得修改其它章节', '不得访问外部网络', '每个结论带引用'],
   done_when: 'schema 校验通过且 citations.length >= 3',
   budget: { maxSteps: 6, maxTokens: 12000 }
-};
+}
 ```
 
 > 输入、输出、约束、完成判据、预算五项缺一不可。

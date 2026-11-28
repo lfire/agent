@@ -34,10 +34,14 @@ description: 能定位一次 Agent 任务的成本与延迟构成，并给出可
 **优化前后都要过同一份门禁**
 
 ```js
-const before = costBill(beforeSteps), after = costBill(afterSteps)
-console.log({ tokenSaving: 1 - after.modelTokens / before.modelTokens,
-              p95Before: before.p95Ms, p95After: after.p95Ms })
-const verdict = gate(afterResults, baseline)   // 六维不得退化
+const before = costBill(beforeSteps),
+  after = costBill(afterSteps)
+console.log({
+  tokenSaving: 1 - after.modelTokens / before.modelTokens,
+  p95Before: before.p95Ms,
+  p95After: after.p95Ms
+})
+const verdict = gate(afterResults, baseline) // 六维不得退化
 if (!verdict.pass) rollbackOptimization()
 ```
 
@@ -72,14 +76,14 @@ if (!verdict.pass) rollbackOptimization()
 **按 run_id 聚合成本**
 
 ```ts
-const bill = await meter.byRun(runId);
+const bill = await meter.byRun(runId)
 report({
   model: bill.modelTokens * price.model,
   tools: bill.toolCalls * price.toolAvg,
-  retries: bill.retryCount,          // 重试是最容易被忽视的隐藏成本
+  retries: bill.retryCount, // 重试是最容易被忽视的隐藏成本
   p95: bill.p95LatencyMs,
   breakdownByStep: bill.steps.map(s => ({ step: s.id, tokens: s.tokens, ms: s.ms }))
-});
+})
 ```
 
 > 没有按步骤拆分，就只能看到「变贵了」，看不到「哪一步变贵了」。

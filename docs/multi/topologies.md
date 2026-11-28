@@ -41,8 +41,11 @@ Router（一个入口按类型分发）：跳数固定、最易审计，瓶颈�
 
 ```js
 const topology = {
-  mode: 'supervisor', maxHops: 6, maxDelegations: 4,
-  requireArtifactContract: true, onOverflow: 'escalate'
+  mode: 'supervisor',
+  maxHops: 6,
+  maxDelegations: 4,
+  requireArtifactContract: true,
+  onOverflow: 'escalate'
 }
 if (trace.hops > topology.maxHops)
   return { stopped: 'HOP_LIMIT', partialArtifacts: collectApproved() }

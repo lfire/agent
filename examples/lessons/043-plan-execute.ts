@@ -12,5 +12,5 @@ const plan = {
     { id: 't2', name: '查物流时效', needs: [], tool: 'sql_query' },
     { id: 't3', name: '合并分析', needs: ['t1', 't2'], tool: 'compose' }
   ]
-};
-assertAcyclic(plan.tasks);        // 环会让执行永远不结束
+}
+assertAcyclic(plan.tasks) // 环会让执行永远不结束

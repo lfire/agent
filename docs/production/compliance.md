@@ -45,8 +45,15 @@ description: 能写出一份可审计的权限矩阵与数据留存方案
 
 ```js
 const MATRIX = {
-  refund: { roles: ['supervisor'], scope: 'refund:write', maxAmount: 5000,
-            write: true, approval: true, audit: 'P1', retentionDays: 1095 }
+  refund: {
+    roles: ['supervisor'],
+    scope: 'refund:write',
+    maxAmount: 5000,
+    write: true,
+    approval: true,
+    audit: 'P1',
+    retentionDays: 1095
+  }
 }
 if (!MATRIX[call.name].roles.includes(ctx.identity.role)) return fail('FORBIDDEN')
 if (call.args.amount > MATRIX[call.name].maxAmount) return fail('NEEDS_APPROVAL')

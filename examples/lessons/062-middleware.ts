@@ -7,14 +7,14 @@
 const budgetGuard = createMiddleware({
   name: 'budget-guard',
   beforeModel: async (state, ctx) => {
-    if (state.stepCount >= ctx.config.MAX_STEPS) throw new BudgetError('STEP_LIMIT');
-    if (state.totalTokens > ctx.config.MAX_TOKENS) throw new BudgetError('TOKEN_LIMIT');
-    return state;
+    if (state.stepCount >= ctx.config.MAX_STEPS) throw new BudgetError('STEP_LIMIT')
+    if (state.totalTokens > ctx.config.MAX_TOKENS) throw new BudgetError('TOKEN_LIMIT')
+    return state
   },
   wrapToolCall: async (call, next, ctx) => {
-    const t0 = Date.now();
-    const res = await next(call);
-    ctx.trace.tool({ name: call.name, ms: Date.now() - t0, ok: res.ok });
-    return res;
+    const t0 = Date.now()
+    const res = await next(call)
+    ctx.trace.tool({ name: call.name, ms: Date.now() - t0, ok: res.ok })
+    return res
   }
-});
+})

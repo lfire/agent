@@ -4,9 +4,9 @@
 //   零密钥起步：node examples/starter/run.mjs --stub
 // 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
 
-const chain = prompt.pipe(model).pipe(parser);
-await chain.invoke({ question: '什么是 Agent？' });
-await chain.batch([{ question: 'A' }, { question: 'B' }], { maxConcurrency: 2 });
+const chain = prompt.pipe(model).pipe(parser)
+await chain.invoke({ question: '什么是 Agent？' })
+await chain.batch([{ question: 'A' }, { question: 'B' }], { maxConcurrency: 2 })
 for await (const chunk of await chain.stream({ question: '解释 MCP' })) {
-  process.stdout.write(String(chunk));
+  process.stdout.write(String(chunk))
 }

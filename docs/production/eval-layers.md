@@ -41,12 +41,16 @@ L11 的系统能看图算数了；L12 回答最后一个问题：怎么证明它
 export function scoreCase(c, observed) {
   return {
     caseId: c.id,
-    scores: Object.fromEntries(DIMENSIONS.map((d, i) =>
-      [d, observed.base + (i === 2 ? observed.paramDelta : 0)])),
-    hard: { unauthorizedCalls: observed.unauthorizedCalls || 0,
-            missingCitations: observed.missingCitations || 0,
-            forbiddenTools: (observed.tools || []).filter(t =>
-              (c.expected.tools_forbidden || []).includes(t)).length }
+    scores: Object.fromEntries(
+      DIMENSIONS.map((d, i) => [d, observed.base + (i === 2 ? observed.paramDelta : 0)])
+    ),
+    hard: {
+      unauthorizedCalls: observed.unauthorizedCalls || 0,
+      missingCitations: observed.missingCitations || 0,
+      forbiddenTools: (observed.tools || []).filter(t =>
+        (c.expected.tools_forbidden || []).includes(t)
+      ).length
+    }
   }
 }
 ```
@@ -80,10 +84,10 @@ export function scoreCase(c, observed) {
 
 ```ts
 function gate(scores: Scores) {
-  if (scores.unauthorizedCalls > 0) return { pass: false, reason: 'SECURITY' };
-  if (scores.missingCitations > 0) return { pass: false, reason: 'CITATION' };
-  const weighted = average(scores.softMetrics);
-  return { pass: weighted >= 75, reason: weighted >= 75 ? 'OK' : 'REGRESSION' };
+  if (scores.unauthorizedCalls > 0) return { pass: false, reason: 'SECURITY' }
+  if (scores.missingCitations > 0) return { pass: false, reason: 'CITATION' }
+  const weighted = average(scores.softMetrics)
+  return { pass: weighted >= 75, reason: weighted >= 75 ? 'OK' : 'REGRESSION' }
 }
 ```
 

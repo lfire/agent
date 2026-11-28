@@ -71,8 +71,8 @@ metric 还要有「口径变更」记录：把「有效订单排除已取消」�
 
 ```js
 const modes = new Set(metric.inputs.map(i => i.tax_mode))
-if (modes.size > 1) return { ok: false, code: 'UNIT_OR_BASIS_CONFLICT',
-  detail: [...modes].join(' vs ') }
+if (modes.size > 1)
+  return { ok: false, code: 'UNIT_OR_BASIS_CONFLICT', detail: [...modes].join(' vs ') }
 // 通过后才允许渲染图表；否则显示「数据校验未通过」
 ```
 
@@ -86,15 +86,17 @@ const metric = {
   definition: '退款订单数 / 有效订单数，按支付时间归期',
   sql: [
     "SELECT SUM(CASE WHEN status='refunded' THEN 1 ELSE 0 END)",
-    "  * 1.0 / COUNT(*) AS refund_rate",
+    '  * 1.0 / COUNT(*) AS refund_rate',
     "FROM orders WHERE paid_at >= '2026-04-01'",
     "  AND paid_at < '2026-07-01'"
   ].join(' '),
-  executed_at: Date.now(), data_version: 'orders@v12',
-  value: 0.0372, unit: 'ratio',
+  executed_at: Date.now(),
+  data_version: 'orders@v12',
+  value: 0.0372,
+  unit: 'ratio',
   evidence: ['chunk:policy#12', 'table:orders'],
   chart: { type: 'line', x: 'month', y: 'refund_rate' }
-};
+}
 ```
 
 > 图表配置是数据，不是模型生成的一段绘图代码。

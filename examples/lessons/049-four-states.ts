@@ -4,10 +4,17 @@
 //   零密钥起步：node examples/starter/run.mjs --stub
 // 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
 
-type AgentState = { messages: Msg[]; plan: Task[]; budget: Budget; step: number };
-type ShortTerm = { thread_id: string; history: Msg[] };
+type AgentState = { messages: Msg[]; plan: Task[]; budget: Budget; step: number }
+type ShortTerm = { thread_id: string; history: Msg[] }
 type LongTerm = {
-  ns: string[]; key: string; value: unknown;
-  source: string; expires_at: number | null
-};
-type WorkspaceFile = { uri: string; version: number; status: 'draft' | 'approved' | 'stale' };
+  ns: string[]
+  key: string
+  value: unknown
+  source: string
+  expires_at: number | null
+}
+type WorkspaceFile = {
+  uri: string
+  version: number
+  status: 'draft' | 'approved' | 'stale'
+}

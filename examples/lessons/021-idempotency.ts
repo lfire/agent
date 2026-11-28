@@ -6,10 +6,10 @@
 
 async function writeWithIdempotency(key: string, payload: object) {
   return db.transaction(async tx => {
-    const existing = await tx.idempotency.find(key);
-    if (existing) return existing.result;          // 直接返回首次结果
-    const result = await tx.orders.apply(payload);
-    await tx.idempotency.insert(key, result);      // 唯一索引兜底并发
-    return result;
-  });
+    const existing = await tx.idempotency.find(key)
+    if (existing) return existing.result // 直接返回首次结果
+    const result = await tx.orders.apply(payload)
+    await tx.idempotency.insert(key, result) // 唯一索引兜底并发
+    return result
+  })
 }

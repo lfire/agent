@@ -40,10 +40,16 @@ description: 能解释上下文为什么有效、为什么长上下文又贵又�
 **文本与图片共用一个 content 数组**
 
 ```js
-const user = { role: 'user', content: [
-  { type: 'text', text: '指出报错区域，并说明可能原因' },
-  { type: 'image_url', image_url: { url: `data:image/png;base64,${b64}`, detail: 'high' } }
-] }
+const user = {
+  role: 'user',
+  content: [
+    { type: 'text', text: '指出报错区域，并说明可能原因' },
+    {
+      type: 'image_url',
+      image_url: { url: `data:image/png;base64,${b64}`, detail: 'high' }
+    }
+  ]
+}
 // 发送前先校验：文件大小 ≤ 5MB、MIME 为 image/png|jpeg、b64 可解码
 ```
 

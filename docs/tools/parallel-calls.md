@@ -21,11 +21,11 @@ description: 能判断哪些调用可并行、哪些必须串行，并写出有�
 **先分层，再并行**
 
 ```ts
-const layers = groupByDependency(calls);   // 拓扑分层
+const layers = groupByDependency(calls) // 拓扑分层
 for (const layer of layers) {
-  const settled = await Promise.allSettled(layer.map(safeExecute));
-  for (const r of settled) record(r);        // 成功与失败都进 Trace
-  if (settled.some(r => r.status === 'rejected' && isFatal(r.reason))) break;
+  const settled = await Promise.allSettled(layer.map(safeExecute))
+  for (const r of settled) record(r) // 成功与失败都进 Trace
+  if (settled.some(r => r.status === 'rejected' && isFatal(r.reason))) break
 }
 ```
 
@@ -60,9 +60,13 @@ const [order, tax] = await Promise.all([
   execute({ name: 'query_order', args: { id: '9527' } }, ctx),
   execute({ name: 'calculate_tax', args: { amount: 299 } }, ctx)
 ])
-const logistics = await execute({
-  name: 'query_logistics', args: { tracking_no: order.value.tracking_no }
-}, ctx)
+const logistics = await execute(
+  {
+    name: 'query_logistics',
+    args: { tracking_no: order.value.tracking_no }
+  },
+  ctx
+)
 ```
 
 > 第 043 讲 Plan-and-Execute 会把这种依赖写成显式 DAG，而不是靠代码里的 await 顺序隐含表达。

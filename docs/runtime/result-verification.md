@@ -22,12 +22,14 @@ description: 能在执行层加入校验器，区分「结果不好」和「结�
 
 ```ts
 function verify(answer: string, trace: TraceEvent[]) {
-  const claimed = extractActions(answer);              // 「已退款」「已发送」
+  const claimed = extractActions(answer) // 「已退款」「已发送」
   for (const c of claimed) {
-    const ev = trace.find(e => e.type === 'tool.call' && e.tool === c.tool && e.status === 'ok');
-    if (!ev) throw new VerificationError('CLAIM_WITHOUT_EVIDENCE', c);
+    const ev = trace.find(
+      e => e.type === 'tool.call' && e.tool === c.tool && e.status === 'ok'
+    )
+    if (!ev) throw new VerificationError('CLAIM_WITHOUT_EVIDENCE', c)
   }
-  return true;
+  return true
 }
 ```
 
@@ -76,9 +78,11 @@ function verify(answer: string, trace: TraceEvent[]) {
 function verify(reply, trace, artifacts) {
   if (/已退款|已发送/.test(reply.content || '') && !trace.hasOk('refund'))
     return { ok: false, code: 'CLAIM_WITHOUT_EVIDENCE' }
-  if (trace.emptyResults && !reply.refused) return { ok: false, code: 'EMPTY_AS_SUCCESS' }
+  if (trace.emptyResults && !reply.refused)
+    return { ok: false, code: 'EMPTY_AS_SUCCESS' }
   if (conflicting(trace.sources)) return { ok: false, code: 'EVIDENCE_CONFLICT' }
-  if (!artifacts.every(a => a.exists && a.schemaOk)) return { ok: false, code: 'ARTIFACT_INVALID' }
+  if (!artifacts.every(a => a.exists && a.schemaOk))
+    return { ok: false, code: 'ARTIFACT_INVALID' }
   return { ok: true }
 }
 ```

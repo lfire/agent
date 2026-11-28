@@ -9,8 +9,10 @@ const workspace = {
   layout: {
     'AGENT.md': '人格与边界',
     'todos.md': '任务清单（write_todos 产物）',
-    'src/': '代码产物', 'assets/': '图片与数据',
-    'out/': '最终交付物', 'trace/': '本轮事件快照'
+    'src/': '代码产物',
+    'assets/': '图片与数据',
+    'out/': '最终交付物',
+    'trace/': '本轮事件快照'
   },
-  write: (p, content) => safeWrite(root, p, content)   // 路径必须落在 root 内
-};
+  write: (p, content) => safeWrite(root, p, content) // 路径必须落在 root 内
+}

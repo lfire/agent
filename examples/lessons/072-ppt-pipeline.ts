@@ -5,11 +5,22 @@
 // 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
 
 async function redo(runId: string, slideId: string, instruction: string) {
-  const state = await checkpointer.load(runId);
-  const affected = markStale(slideId, state.artifacts);
-  const next = { ...state, version: state.version + 1, instruction, artifacts: affected };
-  await queue.enqueue({ runId, from: slideId,
-    idempotencyKey: `${runId}:${slideId}:${next.version}` });
-  return { runId, version: next.version,
-    affected: affected.filter(a => a.status === 'stale').length };
+  const state = await checkpointer.load(runId)
+  const affected = markStale(slideId, state.artifacts)
+  const next = {
+    ...state,
+    version: state.version + 1,
+    instruction,
+    artifacts: affected
+  }
+  await queue.enqueue({
+    runId,
+    from: slideId,
+    idempotencyKey: `${runId}:${slideId}:${next.version}`
+  })
+  return {
+    runId,
+    version: next.version,
+    affected: affected.filter(a => a.status === 'stale').length
+  }
 }

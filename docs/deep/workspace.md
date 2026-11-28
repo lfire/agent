@@ -37,11 +37,18 @@ Workspace 可以借用版本管理的思路：每次写入生成一条 `{ path, 
 
 ```js
 const ref = await workspace.write(runId, 'sales', rows, { version: 2 })
-messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({
-  ok: true, ref, rowCount: rows.length,
-  columns: ['date','region','amount'], checksum: ref.checksum,
-  preview: rows.slice(0, 3)
-})})
+messages.push({
+  role: 'tool',
+  tool_call_id: call.id,
+  content: JSON.stringify({
+    ok: true,
+    ref,
+    rowCount: rows.length,
+    columns: ['date', 'region', 'amount'],
+    checksum: ref.checksum,
+    preview: rows.slice(0, 3)
+  })
+})
 ```
 
 > preview 只留 3 行；checksum 让下游能确认读到的确实是这一版。
@@ -60,11 +67,13 @@ const workspace = {
   layout: {
     'AGENT.md': '人格与边界',
     'todos.md': '任务清单（write_todos 产物）',
-    'src/': '代码产物', 'assets/': '图片与数据',
-    'out/': '最终交付物', 'trace/': '本轮事件快照'
+    'src/': '代码产物',
+    'assets/': '图片与数据',
+    'out/': '最终交付物',
+    'trace/': '本轮事件快照'
   },
-  write: (p, content) => safeWrite(root, p, content)   // 路径必须落在 root 内
-};
+  write: (p, content) => safeWrite(root, p, content) // 路径必须落在 root 内
+}
 ```
 
 > 路径穿越是 Workspace 最常见的漏洞，`safeWrite` 必须先 resolve 再判前缀。

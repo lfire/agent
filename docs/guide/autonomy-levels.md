@@ -43,7 +43,9 @@ L0：模型只把发票信息整理成一段文字，人自己决定报不报。
 
 ```js
 register('submit_expense', {
-  reversible: false, approval: 'human', maxAmount: 500,
+  reversible: false,
+  approval: 'human',
+  maxAmount: 500,
   async run({ amount }, ctx) {
     if (amount > this.maxAmount) return { ok: false, error: { code: 'NEEDS_APPROVAL' } }
     if (ctx.autonomy < 3) return { ok: false, error: { code: 'AUTONOMY_TOO_LOW' } }

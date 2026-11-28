@@ -5,9 +5,14 @@
 // 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
 
 trace.emit({
-  run_id, step, type: 'tool.call',
-  tool: call.name, args_redacted: redact(call.args),
-  tool_call_id: call.id, status: result.ok ? 'ok' : 'error',
-  duration_ms: Date.now() - t0, tokens: usage.total_tokens,
+  run_id,
+  step,
+  type: 'tool.call',
+  tool: call.name,
+  args_redacted: redact(call.args),
+  tool_call_id: call.id,
+  status: result.ok ? 'ok' : 'error',
+  duration_ms: Date.now() - t0,
+  tokens: usage.total_tokens,
   state_diff: diff(before, after)
-});
+})

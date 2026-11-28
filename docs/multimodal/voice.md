@@ -41,9 +41,9 @@ partial 文本不能直接当最终意图，通常用「静音 300–700ms + 标
 
 ```js
 bus.on('BARGE_IN', ({ runId, atMs }) => {
-  tts.cancel(runId)                       // 立刻停播放
-  llm.abort(runId)                        // 丢弃在途生成
-  asr.markPartial(runId, { atMs })        // 已识别文本标为 partial
+  tts.cancel(runId) // 立刻停播放
+  llm.abort(runId) // 丢弃在途生成
+  asr.markPartial(runId, { atMs }) // 已识别文本标为 partial
   trace.emit({ type: 'INTERRUPTED', run_id: runId, at_ms: atMs })
 })
 ```

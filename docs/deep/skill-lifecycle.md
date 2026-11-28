@@ -31,10 +31,16 @@ description: 能把 Skill 当软件制品管理，并设计从失败经验到新
 
 ```js
 const release = {
-  skill: 'refund-audit', from: 'v3.2.0', to: 'v4.0.0',
+  skill: 'refund-audit',
+  from: 'v3.2.0',
+  to: 'v4.0.0',
   diff: ['description 扩宽', '+query_invoice', '步骤 4→5'],
-  evalSet: 'skills-50@v6', baseline: 82, candidate: 76,
-  gate: 'REGRESSION:工具参数 -6', status: 'blocked', rollbackTo: 'v3.2.0'
+  evalSet: 'skills-50@v6',
+  baseline: 82,
+  candidate: 76,
+  gate: 'REGRESSION:工具参数 -6',
+  status: 'blocked',
+  rollbackTo: 'v3.2.0'
 }
 // 已灰度时才需要真回滚：一键切回 rollbackTo，并用回归数据确认退化范围
 ```

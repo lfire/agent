@@ -37,10 +37,16 @@ Thought → Action → Observation 的教学说法容易让人误以为 Thought 
 for (let step = 0; step < maxSteps; step++) {
   const reply = script[Math.min(cursor++, script.length - 1)]
   trace.emit({ step, type: 'model.call', tokens: reply.usage?.total_tokens || 0 })
-  messages.push({ role: 'assistant', content: reply.content ?? null,
-    ...(reply.tool_calls?.length ? { tool_calls: reply.tool_calls } : {}) })
-  if (!reply.tool_calls?.length) return { answer: reply.content, steps: step + 1, trace }
-  for (const call of reply.tool_calls) { /* execute + 回注 */ }
+  messages.push({
+    role: 'assistant',
+    content: reply.content ?? null,
+    ...(reply.tool_calls?.length ? { tool_calls: reply.tool_calls } : {})
+  })
+  if (!reply.tool_calls?.length)
+    return { answer: reply.content, steps: step + 1, trace }
+  for (const call of reply.tool_calls) {
+    /* execute + 回注 */
+  }
 }
 ```
 

@@ -61,13 +61,13 @@ transition(next, payload = {}) {
 
 ```ts
 function mergeState(base: State, patches: Patch[]) {
-  const byKey = new Map<string, Patch>();
+  const byKey = new Map<string, Patch>()
   for (const p of patches.sort((a, b) => a.version - b.version)) {
-    const prev = byKey.get(p.key);
-    if (prev && !compatible(prev, p)) throw new ConflictError(prev, p);  // 不静默覆盖
-    byKey.set(p.key, p);
+    const prev = byKey.get(p.key)
+    if (prev && !compatible(prev, p)) throw new ConflictError(prev, p) // 不静默覆盖
+    byKey.set(p.key, p)
   }
-  return apply(base, [...byKey.values()]);
+  return apply(base, [...byKey.values()])
 }
 ```
 

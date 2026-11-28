@@ -44,8 +44,9 @@ Embedding（把文本映射成向量）之后还要设阈值：单靠 `TopK`，�
 **双条件召回：`TopK` 与阈值都要**
 
 ```js
-const scored = allowed.map(c => ({ c, score: cosine(q, c.vector) }))
-  .filter(x => x.score >= THRESHOLD)          // 宁可拒答，不塞弱相关
+const scored = allowed
+  .map(c => ({ c, score: cosine(q, c.vector) }))
+  .filter(x => x.score >= THRESHOLD) // 宁可拒答，不塞弱相关
   .sort((a, b) => b.score - a.score)
   .slice(0, K)
 if (!scored.length) return { refused: true, reason: 'NO_EVIDENCE' }
@@ -57,15 +58,21 @@ if (!scored.length) return { refused: true, reason: 'NO_EVIDENCE' }
 
 ```ts
 function cosine(a: number[], b: number[]) {
-  let dot = 0, na = 0, nb = 0;
-  for (let i = 0; i < a.length; i++) { dot += a[i] * b[i]; na += a[i] ** 2; nb += b[i] ** 2; }
-  return dot / (Math.sqrt(na) * Math.sqrt(nb) || 1);
+  let dot = 0,
+    na = 0,
+    nb = 0
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i] * b[i]
+    na += a[i] ** 2
+    nb += b[i] ** 2
+  }
+  return dot / (Math.sqrt(na) * Math.sqrt(nb) || 1)
 }
 const ranked = chunks
   .map(c => ({ c, score: cosine(qVec, c.vector) }))
   .filter(r => r.score >= 0.72)
   .sort((x, y) => y.score - x.score)
-  .slice(0, 8);
+  .slice(0, 8)
 ```
 
 > 阈值要按业务样本标定，不能凭感觉写 0.7。

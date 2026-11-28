@@ -36,8 +36,7 @@ if (!result.ok && !result.error.retryable) {
   stopped = 'FATAL_TOOL_ERROR'
   trace.guard(step, result.error.code)
 }
-messages.push({ role: 'tool', tool_call_id: call.id,
-                content: JSON.stringify(result) })
+messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result) })
 ```
 
 > 错误回注在终止判定之后仍会执行——历史完整性优先，见第 019 讲。
@@ -61,9 +60,18 @@ messages.push({ role: 'tool', tool_call_id: call.id,
 **结构化错误回注**
 
 ```ts
-const err = { code: 'INVALID_PARAM', field: 'order_id', message: '需要 4–12 位数字', retryable: true };
-messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({ error: err }) });
-if (!err.retryable) stop(reason(err));
+const err = {
+  code: 'INVALID_PARAM',
+  field: 'order_id',
+  message: '需要 4–12 位数字',
+  retryable: true
+}
+messages.push({
+  role: 'tool',
+  tool_call_id: call.id,
+  content: JSON.stringify({ error: err })
+})
+if (!err.retryable) stop(reason(err))
 ```
 
 > retryable 由应用判定，不让模型自己决定要不要再试。

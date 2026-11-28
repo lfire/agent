@@ -39,7 +39,10 @@ const guard = {
     if (!ALLOWED.has(call.name)) return fail('FORBIDDEN')
     return next({ ...call, idempotencyKey: `${ctx.runId}:${call.name}` })
   },
-  after_agent(s) { trace.emit({ type: 'bill', ...costBill(s.steps) }); return verify(s) }
+  after_agent(s) {
+    trace.emit({ type: 'bill', ...costBill(s.steps) })
+    return verify(s)
+  }
 }
 ```
 
@@ -61,10 +64,13 @@ const guard = {
 
 ```js
 const observed = trace.events
-  .filter(e => e.type === 'model.call').reduce((n, e) => n + e.tokens, 0)
+  .filter(e => e.type === 'model.call')
+  .reduce((n, e) => n + e.tokens, 0)
 const bill = costBill(steps)
-console.assert(observed === bill.modelTokens,
-  `埋点漏记 ${bill.modelTokens - observed} tokens`)
+console.assert(
+  observed === bill.modelTokens,
+  `埋点漏记 ${bill.modelTokens - observed} tokens`
+)
 ```
 
 > 失败分支也要 emit `model.call`，否则重试调用会成为账单黑洞。
@@ -86,17 +92,17 @@ console.assert(observed === bill.modelTokens,
 const budgetGuard = createMiddleware({
   name: 'budget-guard',
   beforeModel: async (state, ctx) => {
-    if (state.stepCount >= ctx.config.MAX_STEPS) throw new BudgetError('STEP_LIMIT');
-    if (state.totalTokens > ctx.config.MAX_TOKENS) throw new BudgetError('TOKEN_LIMIT');
-    return state;
+    if (state.stepCount >= ctx.config.MAX_STEPS) throw new BudgetError('STEP_LIMIT')
+    if (state.totalTokens > ctx.config.MAX_TOKENS) throw new BudgetError('TOKEN_LIMIT')
+    return state
   },
   wrapToolCall: async (call, next, ctx) => {
-    const t0 = Date.now();
-    const res = await next(call);
-    ctx.trace.tool({ name: call.name, ms: Date.now() - t0, ok: res.ok });
-    return res;
+    const t0 = Date.now()
+    const res = await next(call)
+    ctx.trace.tool({ name: call.name, ms: Date.now() - t0, ok: res.ok })
+    return res
   }
-});
+})
 ```
 
 > 中间件抛出的错误要能被 Runtime 分类，而不是变成一串看不懂的堆栈。

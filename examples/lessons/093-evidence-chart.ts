@@ -9,12 +9,14 @@ const metric = {
   definition: '退款订单数 / 有效订单数，按支付时间归期',
   sql: [
     "SELECT SUM(CASE WHEN status='refunded' THEN 1 ELSE 0 END)",
-    "  * 1.0 / COUNT(*) AS refund_rate",
+    '  * 1.0 / COUNT(*) AS refund_rate',
     "FROM orders WHERE paid_at >= '2026-04-01'",
     "  AND paid_at < '2026-07-01'"
   ].join(' '),
-  executed_at: Date.now(), data_version: 'orders@v12',
-  value: 0.0372, unit: 'ratio',
+  executed_at: Date.now(),
+  data_version: 'orders@v12',
+  value: 0.0372,
+  unit: 'ratio',
   evidence: ['chunk:policy#12', 'table:orders'],
   chart: { type: 'line', x: 'month', y: 'refund_rate' }
-};
+}

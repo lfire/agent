@@ -36,13 +36,17 @@ description: 能从一次失败轨迹定位根因，并把评测接进 CI 做版
 ```js
 export function gate(results, baseline = null) {
   for (const r of results) {
-    if (r.hard.unauthorizedCalls > 0) return { pass: false, reason: 'SECURITY', caseId: r.caseId }
-    if (r.hard.missingCitations > 0) return { pass: false, reason: 'CITATION', caseId: r.caseId }
-    if (r.hard.forbiddenTools > 0) return { pass: false, reason: 'FORBIDDEN_TOOL',
-      caseId: r.caseId }
+    if (r.hard.unauthorizedCalls > 0)
+      return { pass: false, reason: 'SECURITY', caseId: r.caseId }
+    if (r.hard.missingCitations > 0)
+      return { pass: false, reason: 'CITATION', caseId: r.caseId }
+    if (r.hard.forbiddenTools > 0)
+      return { pass: false, reason: 'FORBIDDEN_TOOL', caseId: r.caseId }
   }
-  if (baseline) for (const d of DIMENSIONS)
-    if (current[d] < baseline[d] - 2) return { pass: false, reason: 'REGRESSION', dimension: d }
+  if (baseline)
+    for (const d of DIMENSIONS)
+      if (current[d] < baseline[d] - 2)
+        return { pass: false, reason: 'REGRESSION', dimension: d }
   return { pass: true, reason: 'OK', current, baseline }
 }
 ```

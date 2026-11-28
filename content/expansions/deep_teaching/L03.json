@@ -88,7 +88,7 @@
           "code": {
             "title": "一个能跑的最小 stdio Server 骨架",
             "lang": "js",
-            "body": "import readline from 'node:readline'\nconst rl = readline.createInterface({ input: process.stdin })\nfunction send(msg) { process.stdout.write(JSON.stringify(msg) + '\\n') }\nrl.on('line', line => {\n  const req = JSON.parse(line)\n  if (req.method === 'initialize')\n    send({ jsonrpc: '2.0', id: req.id, result: {\n      protocolVersion: '2025-06-18', capabilities: { tools: {} },\n      serverInfo: { name: 'local-demo', version: '1.0' } } })\n  if (req.method === 'tools/list')\n    send({ jsonrpc: '2.0', id: req.id, result: { tools: TOOLS } })\n})\n// 调试信息只能写 stderr：process.stderr.write(...)",
+            "body": "import readline from 'node:readline'\nconst rl = readline.createInterface({ input: process.stdin })\nfunction send(msg) {\n  process.stdout.write(JSON.stringify(msg) + '\\n')\n}\nrl.on('line', line => {\n  const req = JSON.parse(line)\n  if (req.method === 'initialize')\n    send({\n      jsonrpc: '2.0',\n      id: req.id,\n      result: {\n        protocolVersion: '2025-06-18',\n        capabilities: { tools: {} },\n        serverInfo: { name: 'local-demo', version: '1.0' }\n      }\n    })\n  if (req.method === 'tools/list')\n    send({ jsonrpc: '2.0', id: req.id, result: { tools: TOOLS } })\n})\n// 调试信息只能写 stderr：process.stderr.write(...)",
             "note": "notifications/initialized 没有 id，处理时要跳过 send，否则会多发一条无主响应。"
           }
         },
@@ -120,7 +120,7 @@
           "code": {
             "title": "重连后先查状态，再决定重试",
             "lang": "js",
-            "body": "const prev = await server.taskStatus({ sessionId, requestId })\nif (prev.status === 'completed') return prev.result       // 已生效，不重发\nif (prev.status === 'running')  return await wait(prev)  // 在途，等结果\nreturn await server.call('tools/call', { name, arguments, idempotencyKey })",
+            "body": "const prev = await server.taskStatus({ sessionId, requestId })\nif (prev.status === 'completed') return prev.result // 已生效，不重发\nif (prev.status === 'running') return await wait(prev) // 在途，等结果\nreturn await server.call('tools/call', { name, arguments, idempotencyKey })",
             "note": "把「超时」一律当失败重试，是分布式场景里最贵的一类 bug。"
           }
         }
@@ -163,7 +163,7 @@
           "code": {
             "title": "请求入口的四道拦截",
             "lang": "js",
-            "body": "async function handle(req, ctx) {\n  if (!allowed(ctx.role, req.params.name)) return fail('FORBIDDEN')\n  if (!rateLimit(ctx.sessionId, req.params.name)) return fail('RESOURCE_EXHAUSTED', '请稍后重试', true)\n  if (JSON.stringify(req.params.arguments).length > 64_000) return fail('TOO_LARGE')\n  const t = Date.now()\n  try { return await execute(req.params, ctx) }\n  finally { audit.write({ ...redact(req.params), ms: Date.now() - t, session: ctx.sessionId }) }\n}",
+            "body": "async function handle(req, ctx) {\n  if (!allowed(ctx.role, req.params.name)) return fail('FORBIDDEN')\n  if (!rateLimit(ctx.sessionId, req.params.name))\n    return fail('RESOURCE_EXHAUSTED', '请稍后重试', true)\n  if (JSON.stringify(req.params.arguments).length > 64_000) return fail('TOO_LARGE')\n  const t = Date.now()\n  try {\n    return await execute(req.params, ctx)\n  } finally {\n    audit.write({ ...redact(req.params), ms: Date.now() - t, session: ctx.sessionId })\n  }\n}",
             "note": "finally 里写审计，保证失败请求也留痕；这是第 101 讲合规要求的最小实现。"
           }
         },
@@ -195,7 +195,7 @@
           "code": {
             "title": "注册表的字段与摘除条件",
             "lang": "js",
-            "body": "const entry = {\n  server_id: 'orders@2.4.1', capabilities: ['tools'],\n  healthy: true, consecutiveFailures: 0, weight: 100, owner: 'trade-team'\n}\nif (probe.toolsListMs > 1500 || !Array.isArray(probe.tools)) entry.consecutiveFailures++\nif (entry.consecutiveFailures >= 3) { entry.healthy = false; registry.markDown(entry.server_id) }",
+            "body": "const entry = {\n  server_id: 'orders@2.4.1',\n  capabilities: ['tools'],\n  healthy: true,\n  consecutiveFailures: 0,\n  weight: 100,\n  owner: 'trade-team'\n}\nif (probe.toolsListMs > 1500 || !Array.isArray(probe.tools)) entry.consecutiveFailures++\nif (entry.consecutiveFailures >= 3) {\n  entry.healthy = false\n  registry.markDown(entry.server_id)\n}",
             "note": "探活打的是真实 tools/list；只做端口探活会漏掉「能连但不可用」这一类故障。"
           }
         }

@@ -4,9 +4,9 @@
 //   零密钥起步：node examples/starter/run.mjs --stub
 // 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
 
-const layers = groupByDependency(calls);   // 拓扑分层
+const layers = groupByDependency(calls) // 拓扑分层
 for (const layer of layers) {
-  const settled = await Promise.allSettled(layer.map(safeExecute));
-  for (const r of settled) record(r);        // 成功与失败都进 Trace
-  if (settled.some(r => r.status === 'rejected' && isFatal(r.reason))) break;
+  const settled = await Promise.allSettled(layer.map(safeExecute))
+  for (const r of settled) record(r) // 成功与失败都进 Trace
+  if (settled.some(r => r.status === 'rejected' && isFatal(r.reason))) break
 }

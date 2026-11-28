@@ -43,10 +43,15 @@ Store 还要支持按 key 精确删除：用户要求「忘掉我的时区」时
 
 ```js
 await store.put({
-  namespace: `user:${userId}:prefs`, key: 'language', value: 'zh-CN',
-  source: 'user_settings', source_run_id: runId,
-  confidence: 1.0, created_at: Date.now(),
-  expires_at: Date.now() + 180 * 86400_000, reviewed_by: 'user'
+  namespace: `user:${userId}:prefs`,
+  key: 'language',
+  value: 'zh-CN',
+  source: 'user_settings',
+  source_run_id: runId,
+  confidence: 1.0,
+  created_at: Date.now(),
+  expires_at: Date.now() + 180 * 86400_000,
+  reviewed_by: 'user'
 })
 ```
 
@@ -64,7 +69,10 @@ await store.put({
 const ns = `user:${userId}:${domain}:prefs`
 const own = await store.query({ namespace: ns, includeExpired: false })
 const cross = await store.query({ namespace: `user:${userId}:bizB:prefs` })
-console.assert(cross.every(r => !r.key.startsWith('notify_')), '命名空间串数据')
+console.assert(
+  cross.every(r => !r.key.startsWith('notify_')),
+  '命名空间串数据'
+)
 ```
 
 > 把这条断言加进导入脚本，每次新增业务域都会自动验证隔离。
@@ -76,9 +84,10 @@ await store.put(['tenant', tenantId, 'user', userId], 'profile.timezone', {
   value: 'Asia/Shanghai',
   source: { run_id, step: 3, kind: 'user_stated' },
   confidence: 0.95,
-  created_at: Date.now(), expires_at: null,
+  created_at: Date.now(),
+  expires_at: null,
   acl: ['assistant.read']
-});
+})
 ```
 
 > 权限类事实（如「已授权免审」）不允许由模型写入，必须来自可信系统。

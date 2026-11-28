@@ -7,16 +7,20 @@
 export const guard = createMiddleware({
   name: 'safety-meter',
   beforeModel: async (state, ctx) => {
-    if (state.step >= ctx.cfg.maxSteps) throw new GuardError('STEP_LIMIT');
-    return state;
+    if (state.step >= ctx.cfg.maxSteps) throw new GuardError('STEP_LIMIT')
+    return state
   },
   wrapToolCall: async (call, next, ctx) => {
-    if (!ctx.policy.allowed(ctx.identity, call.name, call.args)) throw new GuardError('FORBIDDEN');
-    const t0 = performance.now();
-    const res = await next(call);
-    ctx.meter.add({ tool: call.name, ms: performance.now() - t0,
-                    tokens: ctx.lastUsage?.total_tokens ?? 0 });
-    return res;
+    if (!ctx.policy.allowed(ctx.identity, call.name, call.args))
+      throw new GuardError('FORBIDDEN')
+    const t0 = performance.now()
+    const res = await next(call)
+    ctx.meter.add({
+      tool: call.name,
+      ms: performance.now() - t0,
+      tokens: ctx.lastUsage?.total_tokens ?? 0
+    })
+    return res
   },
   afterModel: async (msg, ctx) => verifyClaims(msg, ctx.trace)
-});
+})

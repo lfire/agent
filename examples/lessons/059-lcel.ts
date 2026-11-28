@@ -8,10 +8,13 @@ const chain = RunnableSequence.from([
   {
     policy: retriever.pipe(promptA).pipe(model),
     orders: RunnableLambda.from(lookupOrders),
-    question: (input) => input.question
+    question: input => input.question
   },
   promptB.withFallbacks([simplePrompt]),
   model.withRetry({ stopAfterAttempt: 2 }),
   new JsonOutputParser()
-]);
-const result = await chain.invoke({ question }, { callbacks: [tracer], tags: ['lesson-059'] });
+])
+const result = await chain.invoke(
+  { question },
+  { callbacks: [tracer], tags: ['lesson-059'] }
+)

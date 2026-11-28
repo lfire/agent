@@ -5,11 +5,12 @@
 // 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
 
 function guardSql(sql: string) {
-  const ast = parse(sql);
-  if (ast.type !== 'select') throw new SqlError('ONLY_SELECT');
-  if (ast.tables.some(t => !ALLOW_TABLES.has(t.name))) throw new SqlError('TABLE_FORBIDDEN');
-  if (ast.hasComment || ast.hasMultiStatement) throw new SqlError('SUSPICIOUS');
-  if (!ast.where && !ast.limit) throw new SqlError('UNBOUNDED');
-  return sql;
+  const ast = parse(sql)
+  if (ast.type !== 'select') throw new SqlError('ONLY_SELECT')
+  if (ast.tables.some(t => !ALLOW_TABLES.has(t.name)))
+    throw new SqlError('TABLE_FORBIDDEN')
+  if (ast.hasComment || ast.hasMultiStatement) throw new SqlError('SUSPICIOUS')
+  if (!ast.where && !ast.limit) throw new SqlError('UNBOUNDED')
+  return sql
 }
-const rows = await readonlyDb.query(guardSql(sql), { maxRows: 500, timeoutMs: 3000 });
+const rows = await readonlyDb.query(guardSql(sql), { maxRows: 500, timeoutMs: 3000 })

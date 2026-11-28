@@ -5,9 +5,13 @@
 // 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
 
 const sandbox = await create({
-  image: 'agent-runner:latest', network: 'none',
-  cpuMs: 2000, memoryMb: 256, timeoutMs: 5000,
-  writable: ['/workspace/out'], envWhitelist: ['LANG']
-});
-const result = await sandbox.run(code, { maxOutputBytes: 64 * 1024 });
-await sandbox.destroy();   // 每次执行后销毁，不复用被污染的容器
+  image: 'agent-runner:latest',
+  network: 'none',
+  cpuMs: 2000,
+  memoryMb: 256,
+  timeoutMs: 5000,
+  writable: ['/workspace/out'],
+  envWhitelist: ['LANG']
+})
+const result = await sandbox.run(code, { maxOutputBytes: 64 * 1024 })
+await sandbox.destroy() // 每次执行后销毁，不复用被污染的容器

@@ -31,9 +31,9 @@ description: 能实现可等待、可驳回、可恢复的人工节点，并把�
 
 ```js
 const wf = createWorkflow('r-7')
-const r1 = await wf.run(0, false)   // -> interrupted at approve, cursor=2
-const r2 = wf.resume({ approved: true, comment: '通过' })  // { from: 2 }
-await wf.run(r2.from, true)         // 从 generate 继续，不重做 outline
+const r1 = await wf.run(0, false) // -> interrupted at approve, cursor=2
+const r2 = wf.resume({ approved: true, comment: '通过' }) // { from: 2 }
+await wf.run(r2.from, true) // 从 generate 继续，不重做 outline
 // 驳回：wf.resume({ approved: false }) + wf.redo('outline', '补充成本页')
 ```
 
@@ -50,15 +50,14 @@ await wf.run(r2.from, true)         // 从 generate 继续，不重做 outline
 **中断与恢复**
 
 ```ts
-const app = graph.compile({ checkpointer, interruptBefore: ['approve'] });
-const first = await app.invoke({ ...input }, { configurable: { thread_id } });
-if (first.__interrupt__) return renderApprovalUI(first.__interrupt__.value);
+const app = graph.compile({ checkpointer, interruptBefore: ['approve'] })
+const first = await app.invoke({ ...input }, { configurable: { thread_id } })
+if (first.__interrupt__) return renderApprovalUI(first.__interrupt__.value)
 
 // 审批通过后，用同一个 thread_id 继续，而不是新开一次运行
-const resumed = await app.invoke(
-  new Command({ resume: { approved: true, comment } }),
-  { configurable: { thread_id } }
-);
+const resumed = await app.invoke(new Command({ resume: { approved: true, comment } }), {
+  configurable: { thread_id }
+})
 ```
 
 > 审批结果必须写回领域状态，并留下谁在何时批准了什么。

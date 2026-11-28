@@ -43,8 +43,11 @@ description: 能把任意一个 Agent 系统的组件归到五层里，并指出
 
 ```js
 let args = {}
-try { args = JSON.parse(fn.arguments || '{}') }
-catch { args = { __parse_error: true, raw: fn.arguments } }
+try {
+  args = JSON.parse(fn.arguments || '{}')
+} catch {
+  args = { __parse_error: true, raw: fn.arguments }
+}
 // 交给 tools.mjs 的参数校验去拒绝，而不是让 runtime 崩溃
 ```
 

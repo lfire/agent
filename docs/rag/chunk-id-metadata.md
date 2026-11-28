@@ -50,14 +50,24 @@ export function assertCitations(answer, allowedIds) {
 **稳定 ID 与权限过滤**
 
 ```ts
-const chunk_id = hash([doc.id, doc.version, c.heading, c.text].join('|'));
+const chunk_id = hash([doc.id, doc.version, c.heading, c.text].join('|'))
 await index.upsert({
-  id: chunk_id, vector: await embed(c.text),
-  metadata: { doc_id: doc.id, version: doc.version, acl: doc.acl, source: doc.uri,
-    updated_at: Date.now() }
-});
+  id: chunk_id,
+  vector: await embed(c.text),
+  metadata: {
+    doc_id: doc.id,
+    version: doc.version,
+    acl: doc.acl,
+    source: doc.uri,
+    updated_at: Date.now()
+  }
+})
 // 检索时权限过滤必须在向量检索条件里，而不是拿到结果后再丢弃
-const hits = await index.query({ vector: q, topK: 8, filter: `acl contains '${tenantId}'` });
+const hits = await index.query({
+  vector: q,
+  topK: 8,
+  filter: `acl contains '${tenantId}'`
+})
 ```
 
 > 先过滤再检索，否则 `TopK` 会被无权文档占满，召回率悄悄下降。

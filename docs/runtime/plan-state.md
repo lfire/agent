@@ -32,7 +32,9 @@ Plan State 至少包含：任务清单与状态（pending/running/done/failed）
 **收束前的证据校验**
 
 ```js
-const okTools = trace.events.filter(e => e.type === 'tool.call' && e.status === 'ok').length
+const okTools = trace.events.filter(
+  e => e.type === 'tool.call' && e.status === 'ok'
+).length
 const claims = /已退款|已发送/.test(String(reply.content || ''))
 if (claims && okTools === 0) throw new Error('CLAIM_WITHOUT_EVIDENCE')
 trace.emit({ step, type: 'verify.ok', reason: 'answer' })
@@ -62,8 +64,15 @@ async function doneWhen(node, artifact) {
     everyNumberRecomputable(artifact, node.input_refs)
   ]
   if (checks.every(Boolean)) return { done: true }
-  return { done: false, code: checks.indexOf(false) === 0 ? 'NO_ARTIFACT'
-    : checks.indexOf(false) === 1 ? 'SCHEMA_INVALID' : 'ARTIFACT_INVALID' }
+  return {
+    done: false,
+    code:
+      checks.indexOf(false) === 0
+        ? 'NO_ARTIFACT'
+        : checks.indexOf(false) === 1
+          ? 'SCHEMA_INVALID'
+          : 'ARTIFACT_INVALID'
+  }
 }
 ```
 
@@ -73,16 +82,21 @@ async function doneWhen(node, artifact) {
 
 ```ts
 function isDone(state: PlanState) {
-  return state.tasks.every(t => t.status === 'done')
-    && state.artifacts.length >= 3
-    && state.artifacts.every(a => a.citations.length > 0)
-    && state.budget.remainingSteps > 0;
+  return (
+    state.tasks.every(t => t.status === 'done') &&
+    state.artifacts.length >= 3 &&
+    state.artifacts.every(a => a.citations.length > 0) &&
+    state.budget.remainingSteps > 0
+  )
 }
 // 重规划只标记受影响节点，已完成产物不重置
 function replan(state, failedTask) {
-  const affected = descendants(failedTask, state.tasks);
-  return { ...state, version: state.version + 1,
-    tasks: state.tasks.map(t => affected.has(t.id) ? { ...t, status: 'pending' } : t) };
+  const affected = descendants(failedTask, state.tasks)
+  return {
+    ...state,
+    version: state.version + 1,
+    tasks: state.tasks.map(t => (affected.has(t.id) ? { ...t, status: 'pending' } : t))
+  }
 }
 ```
 

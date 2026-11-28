@@ -37,7 +37,7 @@ description: 能实现技能注册、匹配与提示词融合，并避免误触�
 const skill = match(task, registry, { max: 1 })
 if (!skill) return toolsList(identity)
 const allowed = new Set(skill.allowed_tools)
-return toolsList(identity).filter(t => allowed.has(t.name))   // 硬收窄
+return toolsList(identity).filter(t => allowed.has(t.name)) // 硬收窄
 // 融合：把 skill.body 作为带标记的数据块插入，不改 system 硬约束
 ```
 
@@ -54,14 +54,18 @@ return toolsList(identity).filter(t => allowed.has(t.name))   // 硬收窄
 ```ts
 class SkillRegistry {
   constructor(private dir: string) {}
-  index() { return readManifests(this.dir); }        // 只读 name + description
+  index() {
+    return readManifests(this.dir)
+  } // 只读 name + description
   match(task: string, topK = 1) {
-    return rankByRelevance(task, this.index()).slice(0, topK);
+    return rankByRelevance(task, this.index()).slice(0, topK)
   }
   compose(task: string) {
-    const skill = this.match(task)[0];
-    if (!skill) return systemPrompt(task);
-    return systemPrompt(task) + `\n\n## 已加载技能：${skill.name}\n` + readBody(skill.path);
+    const skill = this.match(task)[0]
+    if (!skill) return systemPrompt(task)
+    return (
+      systemPrompt(task) + `\n\n## 已加载技能：${skill.name}\n` + readBody(skill.path)
+    )
   }
 }
 ```

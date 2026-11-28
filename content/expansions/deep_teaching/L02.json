@@ -13,7 +13,7 @@
           "code": {
             "title": "assistantMessage：把 reply 变成可回注的历史",
             "lang": "js",
-            "body": "function assistantMessage(reply) {\n  const m = { role: 'assistant', content: reply.content ?? null }\n  if (reply.tool_calls?.length) {\n    m.tool_calls = reply.tool_calls.map(c => ({\n      id: c.id, type: 'function',\n      function: { name: c.name, arguments: JSON.stringify(c.args || {}) }\n    }))\n  }\n  return m\n}",
+            "body": "function assistantMessage(reply) {\n  const m = { role: 'assistant', content: reply.content ?? null }\n  if (reply.tool_calls?.length) {\n    m.tool_calls = reply.tool_calls.map(c => ({\n      id: c.id,\n      type: 'function',\n      function: { name: c.name, arguments: JSON.stringify(c.args || {}) }\n    }))\n  }\n  return m\n}",
             "note": "content 用 ?? null 而不是 || ''：带工具调用的 assistant 消息，content 就该是 null。"
           }
         },
@@ -45,7 +45,7 @@
           "code": {
             "title": "结构化错误的最小形状",
             "lang": "js",
-            "body": "function fail(code, message, retryable = false) {\n  return { ok: false, error: { code, message, retryable } }\n}\nif (typeof args.text !== 'string')\n  return fail('INVALID_PARAM', 'text 必须是字符串', true)\nif (args.text.length > 200)\n  return fail('TOO_LARGE', '文本过长，请截断后重试')",
+            "body": "function fail(code, message, retryable = false) {\n  return { ok: false, error: { code, message, retryable } }\n}\nif (typeof args.text !== 'string')\n  return fail('INVALID_PARAM', 'text 必须是字符串', true)\nif (args.text.length > 200) return fail('TOO_LARGE', '文本过长，请截断后重试')",
             "note": "code 供程序分支，message 供模型理解，retryable 供 Runtime 决策——三个字段各服务不同消费者。"
           }
         }
@@ -63,7 +63,7 @@
           "code": {
             "title": "并发结果按 id 归位",
             "lang": "js",
-            "body": "const results = await Promise.all(reply.tool_calls.map(c => execute(c, ctx)))\nconst byId = new Map(reply.tool_calls.map((c, i) => [c.id, results[i]]))\nfor (const c of reply.tool_calls) {\n  messages.push({ role: 'tool', tool_call_id: c.id,\n                  content: JSON.stringify(byId.get(c.id)) })\n}",
+            "body": "const results = await Promise.all(reply.tool_calls.map(c => execute(c, ctx)))\nconst byId = new Map(reply.tool_calls.map((c, i) => [c.id, results[i]]))\nfor (const c of reply.tool_calls) {\n  messages.push({\n    role: 'tool',\n    tool_call_id: c.id,\n    content: JSON.stringify(byId.get(c.id))\n  })\n}",
             "note": "Promise.all 保序返回，但真实 RPC 常不保序；显式按 id 组装才不依赖实现细节。"
           }
         },
@@ -88,7 +88,7 @@
           "code": {
             "title": "两批调度，依赖结果作为第二批入参",
             "lang": "js",
-            "body": "const [order, tax] = await Promise.all([\n  execute({ name: 'query_order', args: { id: '9527' } }, ctx),\n  execute({ name: 'calculate_tax', args: { amount: 299 } }, ctx)\n])\nconst logistics = await execute({\n  name: 'query_logistics', args: { tracking_no: order.value.tracking_no }\n}, ctx)",
+            "body": "const [order, tax] = await Promise.all([\n  execute({ name: 'query_order', args: { id: '9527' } }, ctx),\n  execute({ name: 'calculate_tax', args: { amount: 299 } }, ctx)\n])\nconst logistics = await execute(\n  {\n    name: 'query_logistics',\n    args: { tracking_no: order.value.tracking_no }\n  },\n  ctx\n)",
             "note": "第 043 讲 Plan-and-Execute 会把这种依赖写成显式 DAG，而不是靠代码里的 await 顺序隐含表达。"
           }
         },
@@ -138,7 +138,7 @@
           "code": {
             "title": "Runtime 的单一错误分支",
             "lang": "js",
-            "body": "if (!result.ok && !result.error.retryable) {\n  stopped = 'FATAL_TOOL_ERROR'\n  trace.guard(step, result.error.code)\n}\nmessages.push({ role: 'tool', tool_call_id: call.id,\n                content: JSON.stringify(result) })",
+            "body": "if (!result.ok && !result.error.retryable) {\n  stopped = 'FATAL_TOOL_ERROR'\n  trace.guard(step, result.error.code)\n}\nmessages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result) })",
             "note": "错误回注在终止判定之后仍会执行——历史完整性优先，见第 019 讲。"
           }
         },
@@ -163,7 +163,7 @@
           "code": {
             "title": "反模式与重写后的对照",
             "lang": "js",
-            "body": "// 差：一个工具两种语义，参数全靠字符串约定\nmanage_order({ action: 'refund', id: '9527', data: '299' })\n// 好：语义单一、类型明确、写操作带幂等键\nregister('refund', {\n  scope: ['supervisor'],\n  schema: { type: 'object',\n    properties: { id: { type: 'string' }, amount: { type: 'number' } },\n    required: ['id', 'amount'], additionalProperties: false },\n  run: async (a, ctx) => ledger.refund(ctx.idempotencyKey, a.id, a.amount)\n})",
+            "body": "// 差：一个工具两种语义，参数全靠字符串约定\nmanage_order({ action: 'refund', id: '9527', data: '299' })\n// 好：语义单一、类型明确、写操作带幂等键\nregister('refund', {\n  scope: ['supervisor'],\n  schema: {\n    type: 'object',\n    properties: { id: { type: 'string' }, amount: { type: 'number' } },\n    required: ['id', 'amount'],\n    additionalProperties: false\n  },\n  run: async (a, ctx) => ledger.refund(ctx.idempotencyKey, a.id, a.amount)\n})",
             "note": "scope 决定谁能看见、谁能调用；第 030 讲会验证「清单过滤」与「执行时复验」缺一不可。"
           }
         },
@@ -195,7 +195,7 @@
           "code": {
             "title": "把验收写成可重复执行的检查",
             "lang": "bash",
-            "body": "for c in normal param-error loop; do\n  echo \"--- $c ---\"\n  node examples/starter/run.mjs --stub --case=$c | grep -E '最终答案|终止原因|tool.call|guard.stop'\ndone",
+            "body": "for c in normal param-error loop; do\n  echo \"--- $c ---\"\n  node examples/starter/run.mjs --stub --case=$c \\\n    | grep -E '最终答案|终止原因|tool.call|guard.stop'\ndone",
             "note": "三条输出分别覆盖：成功收束、可恢复错误、程序强制终止；对应 024 讲交付清单。"
           }
         }
@@ -204,12 +204,32 @@
         {
           "kind": "table",
           "title": "本阶段交付物与后续阶段的接续点",
-          "headers": ["交付物", "现在能做什么", "哪一阶段会扩展它"],
+          "headers": [
+            "交付物",
+            "现在能做什么",
+            "哪一阶段会扩展它"
+          ],
           "rows": [
-            ["stub.mjs 固定脚本", "免密钥复现三条轨迹", "L5 换成真实 Runtime 的 script"],
-            ["tools.mjs 白名单+校验", "拒绝未知工具与错误参数", "L3 接 MCP、L12 加权限矩阵"],
-            ["trace.mjs 三类事件", "在控制台复现一次运行", "L5 落盘、L12 做失败归因"],
-            ["run.mjs 五步循环", "guard → 模型 → 执行 → 回注 → 收束", "L5 补 checkpoint、L8 补人工中断"]
+            [
+              "stub.mjs 固定脚本",
+              "免密钥复现三条轨迹",
+              "L5 换成真实 Runtime 的 script"
+            ],
+            [
+              "tools.mjs 白名单+校验",
+              "拒绝未知工具与错误参数",
+              "L3 接 MCP、L12 加权限矩阵"
+            ],
+            [
+              "trace.mjs 三类事件",
+              "在控制台复现一次运行",
+              "L5 落盘、L12 做失败归因"
+            ],
+            [
+              "run.mjs 五步循环",
+              "guard → 模型 → 执行 → 回注 → 收束",
+              "L5 补 checkpoint、L8 补人工中断"
+            ]
           ]
         }
       ]

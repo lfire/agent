@@ -5,14 +5,19 @@
 // 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
 
 function isDone(state: PlanState) {
-  return state.tasks.every(t => t.status === 'done')
-    && state.artifacts.length >= 3
-    && state.artifacts.every(a => a.citations.length > 0)
-    && state.budget.remainingSteps > 0;
+  return (
+    state.tasks.every(t => t.status === 'done') &&
+    state.artifacts.length >= 3 &&
+    state.artifacts.every(a => a.citations.length > 0) &&
+    state.budget.remainingSteps > 0
+  )
 }
 // 重规划只标记受影响节点，已完成产物不重置
 function replan(state, failedTask) {
-  const affected = descendants(failedTask, state.tasks);
-  return { ...state, version: state.version + 1,
-    tasks: state.tasks.map(t => affected.has(t.id) ? { ...t, status: 'pending' } : t) };
+  const affected = descendants(failedTask, state.tasks)
+  return {
+    ...state,
+    version: state.version + 1,
+    tasks: state.tasks.map(t => (affected.has(t.id) ? { ...t, status: 'pending' } : t))
+  }
 }

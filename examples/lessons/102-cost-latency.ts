@@ -4,11 +4,11 @@
 //   零密钥起步：node examples/starter/run.mjs --stub
 // 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
 
-const bill = await meter.byRun(runId);
+const bill = await meter.byRun(runId)
 report({
   model: bill.modelTokens * price.model,
   tools: bill.toolCalls * price.toolAvg,
-  retries: bill.retryCount,          // 重试是最容易被忽视的隐藏成本
+  retries: bill.retryCount, // 重试是最容易被忽视的隐藏成本
   p95: bill.p95LatencyMs,
   breakdownByStep: bill.steps.map(s => ({ step: s.id, tokens: s.tokens, ms: s.ms }))
-});
+})

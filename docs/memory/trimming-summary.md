@@ -36,11 +36,11 @@ description: 能在不破坏工具调用配对与系统约束的前提下压缩�
 **以「轮」为原子单位压缩**
 
 ```js
-const turns = groupByTurn(messages)      // assistant + 它的 tool 结果
+const turns = groupByTurn(messages) // assistant + 它的 tool 结果
 const system = messages.filter(m => m.role === 'system')
 while (tokens(system) + tokens(turns) > LIMIT) {
   const oldest = turns.shift()
-  turns[0].summary = summarize(oldest)  // 保留一轮摘要，不切断配对
+  turns[0].summary = summarize(oldest) // 保留一轮摘要，不切断配对
 }
 return [...system, ...flatten(turns)]
 ```
@@ -57,12 +57,14 @@ return [...system, ...flatten(turns)]
 
 ```ts
 function trim(messages: Msg[], keepLast = 6) {
-  const head = messages.filter(m => m.role === 'system');
-  const tail = messages.slice(-keepLast * 2);
-  const middle = messages.slice(head.length, messages.length - tail.length);
-  const protectedIds = new Set(tail.filter(m => m.role === 'tool').map(m => m.tool_call_id));
-  const kept = middle.filter(m => m.role !== 'tool' || protectedIds.has(m.tool_call_id));
-  return [...head, summaryMessage(kept), ...tail];
+  const head = messages.filter(m => m.role === 'system')
+  const tail = messages.slice(-keepLast * 2)
+  const middle = messages.slice(head.length, messages.length - tail.length)
+  const protectedIds = new Set(
+    tail.filter(m => m.role === 'tool').map(m => m.tool_call_id)
+  )
+  const kept = middle.filter(m => m.role !== 'tool' || protectedIds.has(m.tool_call_id))
+  return [...head, summaryMessage(kept), ...tail]
 }
 ```
 

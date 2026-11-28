@@ -10,8 +10,8 @@ const graph = new StateGraph(OrderState)
   .addNode('approve', humanApproval)
   .addNode('commit', writeBack)
   .addEdge(START, 'triage')
-  .addConditionalEdges('triage', r => r.risky ? 'approve' : 'expert')
+  .addConditionalEdges('triage', r => (r.risky ? 'approve' : 'expert'))
   .addEdge('approve', 'commit')
-  .addEdge('expert', END);
+  .addEdge('expert', END)
 
-const app = graph.compile({ checkpointer, interruptBefore: ['approve'] });
+const app = graph.compile({ checkpointer, interruptBefore: ['approve'] })

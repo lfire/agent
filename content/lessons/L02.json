@@ -34,7 +34,7 @@
           "code": {
             "title": "assistantMessage：把 reply 变成可回注的历史",
             "lang": "js",
-            "body": "function assistantMessage(reply) {\n  const m = { role: 'assistant', content: reply.content ?? null }\n  if (reply.tool_calls?.length) {\n    m.tool_calls = reply.tool_calls.map(c => ({\n      id: c.id, type: 'function',\n      function: { name: c.name, arguments: JSON.stringify(c.args || {}) }\n    }))\n  }\n  return m\n}",
+            "body": "function assistantMessage(reply) {\n  const m = { role: 'assistant', content: reply.content ?? null }\n  if (reply.tool_calls?.length) {\n    m.tool_calls = reply.tool_calls.map(c => ({\n      id: c.id,\n      type: 'function',\n      function: { name: c.name, arguments: JSON.stringify(c.args || {}) }\n    }))\n  }\n  return m\n}",
             "note": "content 用 ?? null 而不是 || ''：带工具调用的 assistant 消息，content 就该是 null。"
           },
           "_eid": "deep-017-c0"
@@ -84,7 +84,7 @@
           "kind": "code",
           "title": "一个真的能停下来的循环",
           "lang": "ts",
-          "code": "async function run(userInput: string) {\n  const messages = [system(), { role: 'user', content: userInput }];\n  for (let step = 0; step < MAX_STEPS; step++) {\n    const reply = await llm(messages, { tools: TOOLS, temperature: 0 });\n    messages.push(reply);\n    if (!reply.tool_calls?.length) return reply.content;\n    for (const call of reply.tool_calls) {\n      const result = await execute(call);        // 应用层校验 + 执行\n      messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result) });\n    }\n  }\n  throw new Error('超过执行预算，强制终止');\n}",
+          "code": "async function run(userInput: string) {\n  const messages = [system(), { role: 'user', content: userInput }]\n  for (let step = 0; step < MAX_STEPS; step++) {\n    const reply = await llm(messages, { tools: TOOLS, temperature: 0 })\n    messages.push(reply)\n    if (!reply.tool_calls?.length) return reply.content\n    for (const call of reply.tool_calls) {\n      const result = await execute(call) // 应用层校验 + 执行\n      messages.push({\n        role: 'tool',\n        tool_call_id: call.id,\n        content: JSON.stringify(result)\n      })\n    }\n  }\n  throw new Error('超过执行预算，强制终止')\n}",
           "note": "三个要素缺一不可：消息回注、明确的终止条件、步数上限。"
         },
         {
@@ -189,7 +189,7 @@
           "code": {
             "title": "结构化错误的最小形状",
             "lang": "js",
-            "body": "function fail(code, message, retryable = false) {\n  return { ok: false, error: { code, message, retryable } }\n}\nif (typeof args.text !== 'string')\n  return fail('INVALID_PARAM', 'text 必须是字符串', true)\nif (args.text.length > 200)\n  return fail('TOO_LARGE', '文本过长，请截断后重试')",
+            "body": "function fail(code, message, retryable = false) {\n  return { ok: false, error: { code, message, retryable } }\n}\nif (typeof args.text !== 'string')\n  return fail('INVALID_PARAM', 'text 必须是字符串', true)\nif (args.text.length > 200) return fail('TOO_LARGE', '文本过长，请截断后重试')",
             "note": "code 供程序分支，message 供模型理解，retryable 供 Runtime 决策——三个字段各服务不同消费者。"
           },
           "_eid": "deep-018-c1"
@@ -351,7 +351,7 @@
           "code": {
             "title": "并发结果按 id 归位",
             "lang": "js",
-            "body": "const results = await Promise.all(reply.tool_calls.map(c => execute(c, ctx)))\nconst byId = new Map(reply.tool_calls.map((c, i) => [c.id, results[i]]))\nfor (const c of reply.tool_calls) {\n  messages.push({ role: 'tool', tool_call_id: c.id,\n                  content: JSON.stringify(byId.get(c.id)) })\n}",
+            "body": "const results = await Promise.all(reply.tool_calls.map(c => execute(c, ctx)))\nconst byId = new Map(reply.tool_calls.map((c, i) => [c.id, results[i]]))\nfor (const c of reply.tool_calls) {\n  messages.push({\n    role: 'tool',\n    tool_call_id: c.id,\n    content: JSON.stringify(byId.get(c.id))\n  })\n}",
             "note": "Promise.all 保序返回，但真实 RPC 常不保序；显式按 id 组装才不依赖实现细节。"
           },
           "_eid": "deep-019-c0"
@@ -419,7 +419,7 @@
           "kind": "code",
           "title": "并发结果按 id 配对",
           "lang": "ts",
-          "code": "const results = await Promise.all(calls.map(async c => ({\n  id: c.id, value: await execute(c)\n})));\n// 必须按调用顺序回注，否则模型可能把 A 的结果当成 B 的\nfor (const r of results) {\n  messages.push({ role: 'tool', tool_call_id: r.id, content: JSON.stringify(r.value) });\n}",
+          "code": "const results = await Promise.all(\n  calls.map(async c => ({\n    id: c.id,\n    value: await execute(c)\n  }))\n)\n// 必须按调用顺序回注，否则模型可能把 A 的结果当成 B 的\nfor (const r of results) {\n  messages.push({ role: 'tool', tool_call_id: r.id, content: JSON.stringify(r.value) })\n}",
           "note": "tool_call_id 是唯一配对键；错误信息也要用同样的结构回注。"
         },
         {
@@ -543,7 +543,7 @@
           "kind": "code",
           "title": "先分层，再并行",
           "lang": "ts",
-          "code": "const layers = groupByDependency(calls);   // 拓扑分层\nfor (const layer of layers) {\n  const settled = await Promise.allSettled(layer.map(safeExecute));\n  for (const r of settled) record(r);        // 成功与失败都进 Trace\n  if (settled.some(r => r.status === 'rejected' && isFatal(r.reason))) break;\n}",
+          "code": "const layers = groupByDependency(calls) // 拓扑分层\nfor (const layer of layers) {\n  const settled = await Promise.allSettled(layer.map(safeExecute))\n  for (const r of settled) record(r) // 成功与失败都进 Trace\n  if (settled.some(r => r.status === 'rejected' && isFatal(r.reason))) break\n}",
           "note": "Promise.allSettled 让单个工具失败不拖垮整批；致命错误再中断后续层。"
         },
         {
@@ -571,7 +571,7 @@
           "code": {
             "title": "两批调度，依赖结果作为第二批入参",
             "lang": "js",
-            "body": "const [order, tax] = await Promise.all([\n  execute({ name: 'query_order', args: { id: '9527' } }, ctx),\n  execute({ name: 'calculate_tax', args: { amount: 299 } }, ctx)\n])\nconst logistics = await execute({\n  name: 'query_logistics', args: { tracking_no: order.value.tracking_no }\n}, ctx)",
+            "body": "const [order, tax] = await Promise.all([\n  execute({ name: 'query_order', args: { id: '9527' } }, ctx),\n  execute({ name: 'calculate_tax', args: { amount: 299 } }, ctx)\n])\nconst logistics = await execute(\n  {\n    name: 'query_logistics',\n    args: { tracking_no: order.value.tracking_no }\n  },\n  ctx\n)",
             "note": "第 043 讲 Plan-and-Execute 会把这种依赖写成显式 DAG，而不是靠代码里的 await 顺序隐含表达。"
           },
           "_eid": "deep-020-c0"
@@ -697,7 +697,7 @@
           "kind": "code",
           "title": "服务端幂等落地",
           "lang": "ts",
-          "code": "async function writeWithIdempotency(key: string, payload: object) {\n  return db.transaction(async tx => {\n    const existing = await tx.idempotency.find(key);\n    if (existing) return existing.result;          // 直接返回首次结果\n    const result = await tx.orders.apply(payload);\n    await tx.idempotency.insert(key, result);      // 唯一索引兜底并发\n    return result;\n  });\n}",
+          "code": "async function writeWithIdempotency(key: string, payload: object) {\n  return db.transaction(async tx => {\n    const existing = await tx.idempotency.find(key)\n    if (existing) return existing.result // 直接返回首次结果\n    const result = await tx.orders.apply(payload)\n    await tx.idempotency.insert(key, result) // 唯一索引兜底并发\n    return result\n  })\n}",
           "note": "唯一索引是最后一道防线：应用层判重挡不住并发请求。"
         },
         {
@@ -813,7 +813,7 @@
           "code": {
             "title": "Runtime 的单一错误分支",
             "lang": "js",
-            "body": "if (!result.ok && !result.error.retryable) {\n  stopped = 'FATAL_TOOL_ERROR'\n  trace.guard(step, result.error.code)\n}\nmessages.push({ role: 'tool', tool_call_id: call.id,\n                content: JSON.stringify(result) })",
+            "body": "if (!result.ok && !result.error.retryable) {\n  stopped = 'FATAL_TOOL_ERROR'\n  trace.guard(step, result.error.code)\n}\nmessages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result) })",
             "note": "错误回注在终止判定之后仍会执行——历史完整性优先，见第 019 讲。"
           },
           "_eid": "deep-022-c0"
@@ -873,7 +873,7 @@
           "kind": "code",
           "title": "结构化错误回注",
           "lang": "ts",
-          "code": "const err = { code: 'INVALID_PARAM', field: 'order_id', message: '需要 4–12 位数字', retryable: true };\nmessages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({ error: err }) });\nif (!err.retryable) stop(reason(err));",
+          "code": "const err = {\n  code: 'INVALID_PARAM',\n  field: 'order_id',\n  message: '需要 4–12 位数字',\n  retryable: true\n}\nmessages.push({\n  role: 'tool',\n  tool_call_id: call.id,\n  content: JSON.stringify({ error: err })\n})\nif (!err.retryable) stop(reason(err))",
           "note": "retryable 由应用判定，不让模型自己决定要不要再试。"
         },
         {
@@ -970,7 +970,7 @@
           "code": {
             "title": "反模式与重写后的对照",
             "lang": "js",
-            "body": "// 差：一个工具两种语义，参数全靠字符串约定\nmanage_order({ action: 'refund', id: '9527', data: '299' })\n// 好：语义单一、类型明确、写操作带幂等键\nregister('refund', {\n  scope: ['supervisor'],\n  schema: { type: 'object',\n    properties: { id: { type: 'string' }, amount: { type: 'number' } },\n    required: ['id', 'amount'], additionalProperties: false },\n  run: async (a, ctx) => ledger.refund(ctx.idempotencyKey, a.id, a.amount)\n})",
+            "body": "// 差：一个工具两种语义，参数全靠字符串约定\nmanage_order({ action: 'refund', id: '9527', data: '299' })\n// 好：语义单一、类型明确、写操作带幂等键\nregister('refund', {\n  scope: ['supervisor'],\n  schema: {\n    type: 'object',\n    properties: { id: { type: 'string' }, amount: { type: 'number' } },\n    required: ['id', 'amount'],\n    additionalProperties: false\n  },\n  run: async (a, ctx) => ledger.refund(ctx.idempotencyKey, a.id, a.amount)\n})",
             "note": "scope 决定谁能看见、谁能调用；第 030 讲会验证「清单过滤」与「执行时复验」缺一不可。"
           },
           "_eid": "deep-023-c0"
@@ -1146,7 +1146,7 @@
           "code": {
             "title": "把验收写成可重复执行的检查",
             "lang": "bash",
-            "body": "for c in normal param-error loop; do\n  echo \"--- $c ---\"\n  node examples/starter/run.mjs --stub --case=$c | grep -E '最终答案|终止原因|tool.call|guard.stop'\ndone",
+            "body": "for c in normal param-error loop; do\n  echo \"--- $c ---\"\n  node examples/starter/run.mjs --stub --case=$c \\\n    | grep -E '最终答案|终止原因|tool.call|guard.stop'\ndone",
             "note": "三条输出分别覆盖：成功收束、可恢复错误、程序强制终止；对应 024 讲交付清单。"
           },
           "_eid": "deep-024-c1"
@@ -1218,7 +1218,7 @@
           "kind": "code",
           "title": "运行时骨架（可直接扩展）",
           "lang": "ts",
-          "code": "import { config } from './config';\nimport { TOOLS, execute } from './tools';\nimport { trace } from './trace';\n\nexport async function agent(input: string, ctx: { userId: string; tenantId: string }) {\n  const messages = [system(config.systemPrompt), { role: 'user', content: input }];\n  for (let step = 0; step < config.MAX_STEPS; step++) {\n    const reply = await llm(messages, { tools: TOOLS, temperature: 0 });\n    trace.model(step, reply);\n    messages.push(reply);\n    if (!reply.tool_calls?.length) return { answer: reply.content, steps: step + 1 };\n    for (const call of reply.tool_calls) {\n      const result = await execute(call, ctx);   // 校验 + 权限 + 幂等\n      trace.tool(step, call, result);\n      messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result) });\n    }\n  }\n  throw new Error('budget_exceeded');\n}",
+          "code": "import { config } from './config'\nimport { TOOLS, execute } from './tools'\nimport { trace } from './trace'\n\nexport async function agent(input: string, ctx: { userId: string; tenantId: string }) {\n  const messages = [system(config.systemPrompt), { role: 'user', content: input }]\n  for (let step = 0; step < config.MAX_STEPS; step++) {\n    const reply = await llm(messages, { tools: TOOLS, temperature: 0 })\n    trace.model(step, reply)\n    messages.push(reply)\n    if (!reply.tool_calls?.length) return { answer: reply.content, steps: step + 1 }\n    for (const call of reply.tool_calls) {\n      const result = await execute(call, ctx) // 校验 + 权限 + 幂等\n      trace.tool(step, call, result)\n      messages.push({\n        role: 'tool',\n        tool_call_id: call.id,\n        content: JSON.stringify(result)\n      })\n    }\n  }\n  throw new Error('budget_exceeded')\n}",
           "note": "注意 ctx 由应用传入，模型无法指定 userId 或 tenantId。这里是 TS 示意写法；examples/starter/ 里同名模块为 .mjs，零依赖可直接运行。"
         },
         {

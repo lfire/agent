@@ -4,12 +4,11 @@
 //   零密钥起步：node examples/starter/run.mjs --stub
 // 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
 
-const app = graph.compile({ checkpointer, interruptBefore: ['approve'] });
-const first = await app.invoke({ ...input }, { configurable: { thread_id } });
-if (first.__interrupt__) return renderApprovalUI(first.__interrupt__.value);
+const app = graph.compile({ checkpointer, interruptBefore: ['approve'] })
+const first = await app.invoke({ ...input }, { configurable: { thread_id } })
+if (first.__interrupt__) return renderApprovalUI(first.__interrupt__.value)
 
 // 审批通过后，用同一个 thread_id 继续，而不是新开一次运行
-const resumed = await app.invoke(
-  new Command({ resume: { approved: true, comment } }),
-  { configurable: { thread_id } }
-);
+const resumed = await app.invoke(new Command({ resume: { approved: true, comment } }), {
+  configurable: { thread_id }
+})

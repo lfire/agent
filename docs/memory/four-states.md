@@ -37,10 +37,10 @@ L5 让单次运行可控，服务一重启却全忘。L6 给它时间维度：�
 
 ```js
 const layers = {
-  state:    { key: 'run_id',        ttl: '任务结束归档',  writableBy: 'runtime' },
-  messages: { key: 'thread_id',     ttl: '会话或摘要后',  writableBy: 'runtime' },
-  store:    { key: 'user_id:ns',    ttl: '带过期时间',    writableBy: 'approved_only' },
-  workspace:{ key: 'artifact_path', ttl: '按产物版本',    writableBy: 'tools' }
+  state: { key: 'run_id', ttl: '任务结束归档', writableBy: 'runtime' },
+  messages: { key: 'thread_id', ttl: '会话或摘要后', writableBy: 'runtime' },
+  store: { key: 'user_id:ns', ttl: '带过期时间', writableBy: 'approved_only' },
+  workspace: { key: 'artifact_path', ttl: '按产物版本', writableBy: 'tools' }
 }
 ```
 
@@ -73,13 +73,20 @@ const layers = {
 **四层状态的类型边界**
 
 ```ts
-type AgentState = { messages: Msg[]; plan: Task[]; budget: Budget; step: number };
-type ShortTerm = { thread_id: string; history: Msg[] };
+type AgentState = { messages: Msg[]; plan: Task[]; budget: Budget; step: number }
+type ShortTerm = { thread_id: string; history: Msg[] }
 type LongTerm = {
-  ns: string[]; key: string; value: unknown;
-  source: string; expires_at: number | null
-};
-type WorkspaceFile = { uri: string; version: number; status: 'draft' | 'approved' | 'stale' };
+  ns: string[]
+  key: string
+  value: unknown
+  source: string
+  expires_at: number | null
+}
+type WorkspaceFile = {
+  uri: string
+  version: number
+  status: 'draft' | 'approved' | 'stale'
+}
 ```
 
 > 把四类状态写成不同类型，能避免「什么都往 messages 里塞」。

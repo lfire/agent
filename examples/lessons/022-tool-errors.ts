@@ -4,6 +4,15 @@
 //   零密钥起步：node examples/starter/run.mjs --stub
 // 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
 
-const err = { code: 'INVALID_PARAM', field: 'order_id', message: '需要 4–12 位数字', retryable: true };
-messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({ error: err }) });
-if (!err.retryable) stop(reason(err));
+const err = {
+  code: 'INVALID_PARAM',
+  field: 'order_id',
+  message: '需要 4–12 位数字',
+  retryable: true
+}
+messages.push({
+  role: 'tool',
+  tool_call_id: call.id,
+  content: JSON.stringify({ error: err })
+})
+if (!err.retryable) stop(reason(err))

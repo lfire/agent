@@ -47,7 +47,7 @@ HyDE 先让模型写一段「假设的理想答案」再拿去检索，适合抽
 
 ```js
 const base = retrieve(question, tenant)
-if (base.length && base[0].score >= 0.72) return base   // 够好就不改写
+if (base.length && base[0].score >= 0.72) return base // 够好就不改写
 const variants = await rewrite(question, context, { max: 2 })
 const merged = dedupe([...base, ...variants.flatMap(v => retrieve(v, tenant))])
 trace.emit({ step, type: 'query.rewrite', variants, kept: merged.length })

@@ -14,14 +14,14 @@ description: 能设计多维度预算，并识别重复 Action 与振荡
 **重复动作检测**
 
 ```ts
-const seen = new Map<string, number>();
+const seen = new Map<string, number>()
 function guard(call: ToolCall) {
-  const key = call.name + ':' + stableStringify(call.args);
-  const n = (seen.get(key) || 0) + 1;
-  seen.set(key, n);
-  if (n >= 2) throw new BudgetError('REPEATED_ACTION', { key });
-  if (usedTokens > BUDGET.tokens) throw new BudgetError('TOKEN_LIMIT');
-  if (writeCount > BUDGET.writes) throw new BudgetError('WRITE_LIMIT');
+  const key = call.name + ':' + stableStringify(call.args)
+  const n = (seen.get(key) || 0) + 1
+  seen.set(key, n)
+  if (n >= 2) throw new BudgetError('REPEATED_ACTION', { key })
+  if (usedTokens > BUDGET.tokens) throw new BudgetError('TOKEN_LIMIT')
+  if (writeCount > BUDGET.writes) throw new BudgetError('WRITE_LIMIT')
 }
 ```
 

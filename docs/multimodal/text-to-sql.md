@@ -51,14 +51,15 @@ return executeReadonly(injectTenant(sql, ctx.identity.tenantId), { timeoutMs: 30
 
 ```ts
 function guardSql(sql: string) {
-  const ast = parse(sql);
-  if (ast.type !== 'select') throw new SqlError('ONLY_SELECT');
-  if (ast.tables.some(t => !ALLOW_TABLES.has(t.name))) throw new SqlError('TABLE_FORBIDDEN');
-  if (ast.hasComment || ast.hasMultiStatement) throw new SqlError('SUSPICIOUS');
-  if (!ast.where && !ast.limit) throw new SqlError('UNBOUNDED');
-  return sql;
+  const ast = parse(sql)
+  if (ast.type !== 'select') throw new SqlError('ONLY_SELECT')
+  if (ast.tables.some(t => !ALLOW_TABLES.has(t.name)))
+    throw new SqlError('TABLE_FORBIDDEN')
+  if (ast.hasComment || ast.hasMultiStatement) throw new SqlError('SUSPICIOUS')
+  if (!ast.where && !ast.limit) throw new SqlError('UNBOUNDED')
+  return sql
 }
-const rows = await readonlyDb.query(guardSql(sql), { maxRows: 500, timeoutMs: 3000 });
+const rows = await readonlyDb.query(guardSql(sql), { maxRows: 500, timeoutMs: 3000 })
 ```
 
 > 还要配合数据库只读账号、行级权限与资源配额。

@@ -5,8 +5,8 @@
 // 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
 
 async function proposeMemory(candidate, ctx) {
-  if (!ALLOWED_KINDS.has(candidate.kind)) return reject('kind');
-  if (await store.similarExists(candidate)) return dedupe(candidate);
-  if (candidate.confidence < 0.8) return queueForReview(candidate);
-  return store.put(ctx.namespace, candidate.key, withSource(candidate, ctx.run_id));
+  if (!ALLOWED_KINDS.has(candidate.kind)) return reject('kind')
+  if (await store.similarExists(candidate)) return dedupe(candidate)
+  if (candidate.confidence < 0.8) return queueForReview(candidate)
+  return store.put(ctx.namespace, candidate.key, withSource(candidate, ctx.run_id))
 }

@@ -34,11 +34,19 @@ Rerank 模型对「问题 + 候选片段」逐对打分，比向量相似度更�
 ```js
 export function answerWithCitations(question, tenant) {
   const hits = retrieve(question, tenant)
-  if (!hits.length) return {
-    answer: '现有资料无法确定，建议转人工或补充材料。', citations: [], refused: true
+  if (!hits.length)
+    return {
+      answer: '现有资料无法确定，建议转人工或补充材料。',
+      citations: [],
+      refused: true
+    }
+  return {
+    answer: hits
+      .map((h, i) => `[${i + 1}] ${h.text} (chunk_id=${h.chunk_id})`)
+      .join('\n'),
+    citations: hits.map(h => h.chunk_id),
+    refused: false
   }
-  return { answer: hits.map((h, i) => `[${i+1}] ${h.text} (chunk_id=${h.chunk_id})`).join('\n'),
-           citations: hits.map(h => h.chunk_id), refused: false }
 }
 ```
 
@@ -53,15 +61,23 @@ export function answerWithCitations(question, tenant) {
 **带拒答的生成约束**
 
 ```ts
-const top = await rerank(question, candidates, 20);
+const top = await rerank(question, candidates, 20)
 if (top[0].score < MIN_RERANK) {
-  return { answer: '现有资料无法确定，建议转人工或补充材料。', citations: [], refused: true };
+  return {
+    answer: '现有资料无法确定，建议转人工或补充材料。',
+    citations: [],
+    refused: true
+  }
 }
-const context = top.slice(0, 6).map((c,
-  i) => `[${i + 1}] ${c.text}\n  (chunk_id=${c.id})`).join('\n');
-const answer = await llm(system('只依据给定片段回答；每个结论后标注 [n]；片段不足时明确说不知道。'),
-  { context, question });
-assertCitations(answer, top.slice(0, 6));   // 引用 id 必须存在
+const context = top
+  .slice(0, 6)
+  .map((c, i) => `[${i + 1}] ${c.text}\n  (chunk_id=${c.id})`)
+  .join('\n')
+const answer = await llm(
+  system('只依据给定片段回答；每个结论后标注 [n]；片段不足时明确说不知道。'),
+  { context, question }
+)
+assertCitations(answer, top.slice(0, 6)) // 引用 id 必须存在
 ```
 
 > 拒答不是失败，是可控性；它比编造一个看起来专业的答案更有价值。

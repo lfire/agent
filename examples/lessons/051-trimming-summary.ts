@@ -5,10 +5,12 @@
 // 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
 
 function trim(messages: Msg[], keepLast = 6) {
-  const head = messages.filter(m => m.role === 'system');
-  const tail = messages.slice(-keepLast * 2);
-  const middle = messages.slice(head.length, messages.length - tail.length);
-  const protectedIds = new Set(tail.filter(m => m.role === 'tool').map(m => m.tool_call_id));
-  const kept = middle.filter(m => m.role !== 'tool' || protectedIds.has(m.tool_call_id));
-  return [...head, summaryMessage(kept), ...tail];
+  const head = messages.filter(m => m.role === 'system')
+  const tail = messages.slice(-keepLast * 2)
+  const middle = messages.slice(head.length, messages.length - tail.length)
+  const protectedIds = new Set(
+    tail.filter(m => m.role === 'tool').map(m => m.tool_call_id)
+  )
+  const kept = middle.filter(m => m.role !== 'tool' || protectedIds.has(m.tool_call_id))
+  return [...head, summaryMessage(kept), ...tail]
 }

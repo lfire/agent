@@ -20,7 +20,7 @@
           "code": {
             "title": "权限过滤必须发生在检索之前",
             "lang": "js",
-            "body": "export function retrieve(question, tenant, chunks = chunk(POLICY)) {\n  const allowed = chunks.filter(c => c.acl.includes(tenant))  // 先过滤\n  const scored = allowed.map(c => ({ c, score: score(question, c.text) }))\n    .filter(x => x.score >= 2).sort((a, b) => b.score - a.score)\n  return scored.slice(0, 3).map(x => x.c)\n}",
+            "body": "export function retrieve(question, tenant, chunks = chunk(POLICY)) {\n  const allowed = chunks.filter(c => c.acl.includes(tenant)) // 先过滤\n  const scored = allowed\n    .map(c => ({ c, score: score(question, c.text) }))\n    .filter(x => x.score >= 2)\n    .sort((a, b) => b.score - a.score)\n  return scored.slice(0, 3).map(x => x.c)\n}",
             "note": "assertAcl('t1') 断言 t1 永远召回不到 p3；第 101 讲的权限矩阵会复用这条不变量。"
           }
         }
@@ -45,7 +45,7 @@
           "code": {
             "title": "稳定标识 + 内容哈希的最小版本控制",
             "lang": "js",
-            "body": "const chunk_id = `${doc.id}:${hash(text)}`   // 内容不变 → id 不变\nconst existing = index.get(chunk_id)\nif (existing && existing.content_hash === hash(text)) return  // 跳过重建\nindex.upsert({ chunk_id, doc_id: doc.id, version: doc.version,\n               heading_path, source_uri: doc.uri, acl: doc.acl })",
+            "body": "const chunk_id = `${doc.id}:${hash(text)}` // 内容不变 → id 不变\nconst existing = index.get(chunk_id)\nif (existing && existing.content_hash === hash(text)) return // 跳过重建\nindex.upsert({\n  chunk_id,\n  doc_id: doc.id,\n  version: doc.version,\n  heading_path,\n  source_uri: doc.uri,\n  acl: doc.acl\n})",
             "note": "第 039 讲的 assertCitations() 会用 chunk_id 集合校验答案里的每个引用是否真实存在。"
           }
         }
@@ -95,7 +95,7 @@
           "code": {
             "title": "双条件召回：TopK 与阈值都要",
             "lang": "js",
-            "body": "const scored = allowed.map(c => ({ c, score: cosine(q, c.vector) }))\n  .filter(x => x.score >= THRESHOLD)          // 宁可拒答，不塞弱相关\n  .sort((a, b) => b.score - a.score)\n  .slice(0, K)\nif (!scored.length) return { refused: true, reason: 'NO_EVIDENCE' }",
+            "body": "const scored = allowed\n  .map(c => ({ c, score: cosine(q, c.vector) }))\n  .filter(x => x.score >= THRESHOLD) // 宁可拒答，不塞弱相关\n  .sort((a, b) => b.score - a.score)\n  .slice(0, K)\nif (!scored.length) return { refused: true, reason: 'NO_EVIDENCE' }",
             "note": "THRESHOLD 来自标注样本分布，换模型后要重新标定——这是最常被忽略的一步。"
           }
         }
@@ -113,7 +113,7 @@
           "code": {
             "title": "RRF 融合，绕开量纲问题",
             "lang": "js",
-            "body": "const K0 = 60\nconst fused = new Map()\nfor (const list of [vectorRanking, bm25Ranking]) {\n  list.forEach((id, rank) => fused.set(id, (fused.get(id) || 0) + 1 / (K0 + rank + 1)))\n}\nconst top = [...fused].sort((a, b) => b[1] - a[1]).slice(0, 5).map(x => x[0])",
+            "body": "const K0 = 60\nconst fused = new Map()\nfor (const list of [vectorRanking, bm25Ranking]) {\n  list.forEach((id, rank) => fused.set(id, (fused.get(id) || 0) + 1 / (K0 + rank + 1)))\n}\nconst top = [...fused]\n  .sort((a, b) => b[1] - a[1])\n  .slice(0, 5)\n  .map(x => x[0])",
             "note": "想加权某一路时给该路乘一个系数即可；先用评测集扫系数，别凭直觉设 0.7/0.3。"
           }
         },
@@ -145,7 +145,7 @@
           "code": {
             "title": "只在召回不足时才启动改写",
             "lang": "js",
-            "body": "const base = retrieve(question, tenant)\nif (base.length && base[0].score >= 0.72) return base   // 够好就不改写\nconst variants = await rewrite(question, context, { max: 2 })\nconst merged = dedupe([...base, ...variants.flatMap(v => retrieve(v, tenant))])\ntrace.emit({ step, type: 'query.rewrite', variants, kept: merged.length })",
+            "body": "const base = retrieve(question, tenant)\nif (base.length && base[0].score >= 0.72) return base // 够好就不改写\nconst variants = await rewrite(question, context, { max: 2 })\nconst merged = dedupe([...base, ...variants.flatMap(v => retrieve(v, tenant))])\ntrace.emit({ step, type: 'query.rewrite', variants, kept: merged.length })",
             "note": "把 variants 写进 Trace：线上怀疑「改歪了」时，能直接看到当时生成了哪几个问法。"
           }
         }
@@ -163,7 +163,7 @@
           "code": {
             "title": "低分拒答，而不是把弱片段塞给模型猜",
             "lang": "js",
-            "body": "export function answerWithCitations(question, tenant) {\n  const hits = retrieve(question, tenant)\n  if (!hits.length) return {\n    answer: '现有资料无法确定，建议转人工或补充材料。', citations: [], refused: true\n  }\n  return { answer: hits.map((h, i) => `[${i+1}] ${h.text} (chunk_id=${h.chunk_id})`).join('\\n'),\n           citations: hits.map(h => h.chunk_id), refused: false }\n}",
+            "body": "export function answerWithCitations(question, tenant) {\n  const hits = retrieve(question, tenant)\n  if (!hits.length)\n    return {\n      answer: '现有资料无法确定，建议转人工或补充材料。',\n      citations: [],\n      refused: true\n    }\n  return {\n    answer: hits\n      .map((h, i) => `[${i + 1}] ${h.text} (chunk_id=${h.chunk_id})`)\n      .join('\\n'),\n    citations: hits.map(h => h.chunk_id),\n    refused: false\n  }\n}",
             "note": "第 040 讲的评测里，「资料不足拒答」是硬断言之一；拒答样本必须独立于正例样本。"
           }
         },
@@ -188,7 +188,7 @@
           "code": {
             "title": "最小评测集的一条样本",
             "lang": "json",
-            "body": "{ \"id\": \"rag-07\", \"question\": \"一线城市住宿上限是多少？\",\n  \"relevant_chunks\": [\"policy:12:a3\"], \"expected_points\": [\"600 元\", \"2026-11-01 起\"],\n  \"acl\": [\"t1\"], \"must_refuse\": false }",
+            "body": "{\n  \"id\": \"rag-07\",\n  \"question\": \"一线城市住宿上限是多少？\",\n  \"relevant_chunks\": [\n    \"policy:12:a3\"\n  ],\n  \"expected_points\": [\n    \"600 元\",\n    \"2026-11-01 起\"\n  ],\n  \"acl\": [\n    \"t1\"\n  ],\n  \"must_refuse\": false\n}",
             "note": "must_refuse 样本单独一组：资料不足时模型应当拒答，不能被算成答错。"
           }
         },

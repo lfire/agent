@@ -49,7 +49,7 @@ L6 已能手写 Runtime；L7 用这把尺子去量框架，看它接管了什么
 // 业务资产：与框架无关，永远自己持有
 const policy = { tools: TOOLS, budget: { maxSteps: 8 }, verify, trace, evalSuite }
 // 框架适配：换框架只改这一层
-const runner = createRunner(policy)   // create_agent / LangGraph / 自研 Runtime
+const runner = createRunner(policy) // create_agent / LangGraph / 自研 Runtime
 const out = await runner.invoke({ messages, identity })
 ```
 

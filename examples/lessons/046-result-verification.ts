@@ -5,10 +5,12 @@
 // 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
 
 function verify(answer: string, trace: TraceEvent[]) {
-  const claimed = extractActions(answer);              // 「已退款」「已发送」
+  const claimed = extractActions(answer) // 「已退款」「已发送」
   for (const c of claimed) {
-    const ev = trace.find(e => e.type === 'tool.call' && e.tool === c.tool && e.status === 'ok');
-    if (!ev) throw new VerificationError('CLAIM_WITHOUT_EVIDENCE', c);
+    const ev = trace.find(
+      e => e.type === 'tool.call' && e.tool === c.tool && e.status === 'ok'
+    )
+    if (!ev) throw new VerificationError('CLAIM_WITHOUT_EVIDENCE', c)
   }
-  return true;
+  return true
 }

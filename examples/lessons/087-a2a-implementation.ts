@@ -6,12 +6,21 @@
 
 class ReportExecutor {
   async execute(ctx: TaskContext, bus: EventBus) {
-    await bus.publish({ state: 'working', message: '读取大纲' });
-    const outline = await readArtifact(ctx.inputs[0]);
-    const parts = await runtime.run({ goal: '按大纲写报告', constraints: ctx.constraints });
-    await bus.publish({ state: 'working', artifact: { uri: parts.draft, name: 'draft.md' } });
-    const review = await reviewer.check(parts.draft, ctx.contract);
-    if (!review.passed) throw new TaskError('needs-input', review.issues);
-    await bus.publish({ state: 'completed', artifact: { uri: parts.final, name: 'report.md' } });
+    await bus.publish({ state: 'working', message: '读取大纲' })
+    const outline = await readArtifact(ctx.inputs[0])
+    const parts = await runtime.run({
+      goal: '按大纲写报告',
+      constraints: ctx.constraints
+    })
+    await bus.publish({
+      state: 'working',
+      artifact: { uri: parts.draft, name: 'draft.md' }
+    })
+    const review = await reviewer.check(parts.draft, ctx.contract)
+    if (!review.passed) throw new TaskError('needs-input', review.issues)
+    await bus.publish({
+      state: 'completed',
+      artifact: { uri: parts.final, name: 'report.md' }
+    })
   }
 }

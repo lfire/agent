@@ -39,7 +39,7 @@
           "code": {
             "title": "把跳数上限写进拓扑配置",
             "lang": "js",
-            "body": "const topology = {\n  mode: 'supervisor', maxHops: 6, maxDelegations: 4,\n  requireArtifactContract: true, onOverflow: 'escalate'\n}\nif (trace.hops > topology.maxHops)\n  return { stopped: 'HOP_LIMIT', partialArtifacts: collectApproved() }",
+            "body": "const topology = {\n  mode: 'supervisor',\n  maxHops: 6,\n  maxDelegations: 4,\n  requireArtifactContract: true,\n  onOverflow: 'escalate'\n}\nif (trace.hops > topology.maxHops)\n  return { stopped: 'HOP_LIMIT', partialArtifacts: collectApproved() }",
             "note": "第 045 讲的预算在多 Agent 层要按「跳数 + 委派数」两个维度计，不能只管单个 Agent 的步数。"
           },
           "_eid": "deep-081-c0"
@@ -215,7 +215,7 @@
           "code": {
             "title": "一份带禁止项的委派契约",
             "lang": "json",
-            "body": "{ \"delegation_id\": \"d-3\", \"assignee\": \"analyst\",\n  \"goal\": \"核对 2026Q4 销售同比并给出异动归因\",\n  \"inputs\": [\"workspace://r-7/sales@v2.csv\", \"dataset://baseline@2025Q4\"],\n  \"allowed_tools\": [\"aggregate\", \"chart\"],\n  \"output_schema\": \"analysis/v1\", \"done_when\": \"三项归因各带一次可复现计算\",\n  \"forbidden\": [\"refund\", \"读其他租户数据\", \"写长期记忆\"] }",
+            "body": "{\n  \"delegation_id\": \"d-3\",\n  \"assignee\": \"analyst\",\n  \"goal\": \"核对 2026Q4 销售同比并给出异动归因\",\n  \"inputs\": [\n    \"workspace://r-7/sales@v2.csv\",\n    \"dataset://baseline@2025Q4\"\n  ],\n  \"allowed_tools\": [\n    \"aggregate\",\n    \"chart\"\n  ],\n  \"output_schema\": \"analysis/v1\",\n  \"done_when\": \"三项归因各带一次可复现计算\",\n  \"forbidden\": [\n    \"refund\",\n    \"读其他租户数据\",\n    \"写长期记忆\"\n  ]\n}",
             "note": "forbidden 要在子 Agent 的 toolsList 与 execute 两层同时生效，见第 030 讲。"
           },
           "_eid": "deep-082-c0"
@@ -239,7 +239,7 @@
           "code": {
             "title": "收件校验只回字段名，不回主观评价",
             "lang": "js",
-            "body": "const r = schemaValidate(reply, contract.output_schema)\nif (!r.ok) return fail('STRUCTURED_ERROR',\n  `缺失或类型不符：${r.missing.join(', ')}`, true)\n// 回注给子 Agent，配额 1 次；第 2 次仍不合格则转人工",
+            "body": "const r = schemaValidate(reply, contract.output_schema)\nif (!r.ok)\n  return fail('STRUCTURED_ERROR', `缺失或类型不符：${r.missing.join(', ')}`, true)\n// 回注给子 Agent，配额 1 次；第 2 次仍不合格则转人工",
             "note": "message 里列字段名而不是「写得不清楚」，模型才能定向修复。"
           },
           "_eid": "deep-082-c2"
@@ -248,7 +248,7 @@
           "kind": "code",
           "title": "一份可校验的委派单",
           "lang": "ts",
-          "code": "const contract = {\n  task_id: 't3', goal: '生成第 3 章正文',\n  inputs: [{ uri: 'ws://runs/r1/out/outline.md', version: 2 }],\n  output: { type: 'markdown', schema: { required: ['title', 'body', 'citations'] }, maxChars: 4000 },\n  constraints: ['不得修改其它章节', '不得访问外部网络', '每个结论带引用'],\n  done_when: 'schema 校验通过且 citations.length >= 3',\n  budget: { maxSteps: 6, maxTokens: 12000 }\n};",
+          "code": "const contract = {\n  task_id: 't3',\n  goal: '生成第 3 章正文',\n  inputs: [{ uri: 'ws://runs/r1/out/outline.md', version: 2 }],\n  output: {\n    type: 'markdown',\n    schema: { required: ['title', 'body', 'citations'] },\n    maxChars: 4000\n  },\n  constraints: ['不得修改其它章节', '不得访问外部网络', '每个结论带引用'],\n  done_when: 'schema 校验通过且 citations.length >= 3',\n  budget: { maxSteps: 6, maxTokens: 12000 }\n}",
           "note": "输入、输出、约束、完成判据、预算五项缺一不可。"
         },
         {
@@ -403,7 +403,7 @@
           "kind": "code",
           "title": "有上限的返工",
           "lang": "ts",
-          "code": "for (let round = 0; round < MAX_REWORK; round++) {\n  const review = await reviewer.check(artifact, contract);\n  if (review.passed) return artifact;\n  if (sameIssues(review.issues, lastIssues)) return escalate(review);   // 无进展\n  lastIssues = review.issues;\n  artifact = await subagent.revise(contract, review.issues);            // 只带驳回项\n}\nreturn escalate({ reason: 'REWORK_LIMIT' });",
+          "code": "for (let round = 0; round < MAX_REWORK; round++) {\n  const review = await reviewer.check(artifact, contract)\n  if (review.passed) return artifact\n  if (sameIssues(review.issues, lastIssues)) return escalate(review) // 无进展\n  lastIssues = review.issues\n  artifact = await subagent.revise(contract, review.issues) // 只带驳回项\n}\nreturn escalate({ reason: 'REWORK_LIMIT' })",
           "note": "驳回理由越具体，返工成本越低；「再改好一点」只会浪费预算。"
         },
         {
@@ -576,7 +576,7 @@
           "kind": "code",
           "title": "带版本的乐观合并",
           "lang": "ts",
-          "code": "function mergeState(base: State, patches: Patch[]) {\n  const byKey = new Map<string, Patch>();\n  for (const p of patches.sort((a, b) => a.version - b.version)) {\n    const prev = byKey.get(p.key);\n    if (prev && !compatible(prev, p)) throw new ConflictError(prev, p);  // 不静默覆盖\n    byKey.set(p.key, p);\n  }\n  return apply(base, [...byKey.values()]);\n}",
+          "code": "function mergeState(base: State, patches: Patch[]) {\n  const byKey = new Map<string, Patch>()\n  for (const p of patches.sort((a, b) => a.version - b.version)) {\n    const prev = byKey.get(p.key)\n    if (prev && !compatible(prev, p)) throw new ConflictError(prev, p) // 不静默覆盖\n    byKey.set(p.key, p)\n  }\n  return apply(base, [...byKey.values()])\n}",
           "note": "冲突要显式抛出并升级，静默「后写覆盖」是多 Agent 最隐蔽的错误来源。"
         },
         {
@@ -745,7 +745,7 @@
           "code": {
             "title": "统一评测口径的对照脚本",
             "lang": "js",
-            "body": "for (const impl of [autoGenRunner, crewRunner, sopRunner]) {\n  const r = await runEvalSuite(impl, FIXTURES_20)\n  console.log({ impl: impl.name, hops: r.avgHops, p95: r.p95Ms,\n    tokens: r.totalTokens, deterministic: r.sameOnRerun,\n    gate: gate(r.results, baseline) })\n}",
+            "body": "for (const impl of [autoGenRunner, crewRunner, sopRunner]) {\n  const r = await runEvalSuite(impl, FIXTURES_20)\n  console.log({\n    impl: impl.name,\n    hops: r.avgHops,\n    p95: r.p95Ms,\n    tokens: r.totalTokens,\n    deterministic: r.sameOnRerun,\n    gate: gate(r.results, baseline)\n  })\n}",
             "note": "deterministic 为 false 时，第 099 讲的回归门禁就失去意义——这是硬淘汰项。"
           },
           "_eid": "deep-085-c1"
@@ -844,7 +844,7 @@
           "code": {
             "title": "Agent Card 的最小字段",
             "lang": "json",
-            "body": "{ \"name\": \"report-agent\", \"version\": \"2.0\",\n  \"url\": \"https://agent.example.com/a2a\",\n  \"capabilities\": { \"streaming\": true, \"pushNotifications\": false },\n  \"skills\": [{ \"id\": \"quarterly-report\",\n    \"inputModes\": [\"application/json\"], \"outputModes\": [\"application/pdf\"] }],\n  \"auth\": { \"schemes\": [\"bearer\"] }, \"security\": { \"scopes\": [\"report:write\"] } }",
+            "body": "{\n  \"name\": \"report-agent\",\n  \"version\": \"2.0\",\n  \"url\": \"https://agent.example.com/a2a\",\n  \"capabilities\": {\n    \"streaming\": true,\n    \"pushNotifications\": false\n  },\n  \"skills\": [\n    {\n      \"id\": \"quarterly-report\",\n      \"inputModes\": [\n        \"application/json\"\n      ],\n      \"outputModes\": [\n        \"application/pdf\"\n      ]\n    }\n  ],\n  \"auth\": {\n    \"schemes\": [\n      \"bearer\"\n    ]\n  },\n  \"security\": {\n    \"scopes\": [\n      \"report:write\"\n    ]\n  }\n}",
             "note": "Agent Card 是「对方能做什么、怎么连、要什么权限」的可发现声明，不是提示词。"
           },
           "_eid": "deep-086-c0"
@@ -900,7 +900,7 @@
           "kind": "code",
           "title": "Agent Card 描述能力",
           "lang": "json",
-          "code": "{\n  \"name\": \"report-writer\",\n  \"description\": \"按结构化大纲生成带引用的研究报告\",\n  \"url\": \"https://agent.example.com/a2a\",\n  \"skills\": [{ \"id\": \"write-report\", \"inputModes\": [\"application/json\"], \"outputModes\": [\"text/markdown\"] }],\n  \"authentication\": { \"schemes\": [\"bearer\"] },\n  \"capabilities\": { \"streaming\": true, \"pushNotifications\": false }\n}",
+          "code": "{\n  \"name\": \"report-writer\",\n  \"description\": \"按结构化大纲生成带引用的研究报告\",\n  \"url\": \"https://agent.example.com/a2a\",\n  \"skills\": [\n    {\n      \"id\": \"write-report\",\n      \"inputModes\": [\n        \"application/json\"\n      ],\n      \"outputModes\": [\n        \"text/markdown\"\n      ]\n    }\n  ],\n  \"authentication\": {\n    \"schemes\": [\n      \"bearer\"\n    ]\n  },\n  \"capabilities\": {\n    \"streaming\": true,\n    \"pushNotifications\": false\n  }\n}",
           "note": "Card 是发现入口，不等于授权；调用仍需独立鉴权。"
         },
         {
@@ -1056,7 +1056,7 @@
           "kind": "code",
           "title": "Server 侧执行器",
           "lang": "ts",
-          "code": "class ReportExecutor {\n  async execute(ctx: TaskContext, bus: EventBus) {\n    await bus.publish({ state: 'working', message: '读取大纲' });\n    const outline = await readArtifact(ctx.inputs[0]);\n    const parts = await runtime.run({ goal: '按大纲写报告', constraints: ctx.constraints });\n    await bus.publish({ state: 'working', artifact: { uri: parts.draft, name: 'draft.md' } });\n    const review = await reviewer.check(parts.draft, ctx.contract);\n    if (!review.passed) throw new TaskError('needs-input', review.issues);\n    await bus.publish({ state: 'completed', artifact: { uri: parts.final, name: 'report.md' } });\n  }\n}",
+          "code": "class ReportExecutor {\n  async execute(ctx: TaskContext, bus: EventBus) {\n    await bus.publish({ state: 'working', message: '读取大纲' })\n    const outline = await readArtifact(ctx.inputs[0])\n    const parts = await runtime.run({\n      goal: '按大纲写报告',\n      constraints: ctx.constraints\n    })\n    await bus.publish({\n      state: 'working',\n      artifact: { uri: parts.draft, name: 'draft.md' }\n    })\n    const review = await reviewer.check(parts.draft, ctx.contract)\n    if (!review.passed) throw new TaskError('needs-input', review.issues)\n    await bus.publish({\n      state: 'completed',\n      artifact: { uri: parts.final, name: 'report.md' }\n    })\n  }\n}",
           "note": "Server 暴露的是任务与工件，不把自己的 messages 暴露给调用方。"
         },
         {
@@ -1215,7 +1215,7 @@
           "code": {
             "title": "重放断言：状态与最后一条事件一致",
             "lang": "js",
-            "body": "const bus = createTaskBus('r-7')\nbus.submit({ task: 'report' }).transition('working')\n  .toolStart('aggregate', 'c1').toolEnd('aggregate', 'c1', true)\n  .finish('completed')\nconst last = bus.replay(0).filter(e => e.type === 'STATE_DELTA').at(-1)\nconsole.assert(last.to === bus.state, '状态与事件不一致')\nconsole.assert(bus.summary().state === 'completed')",
+            "body": "const bus = createTaskBus('r-7')\nbus\n  .submit({ task: 'report' })\n  .transition('working')\n  .toolStart('aggregate', 'c1')\n  .toolEnd('aggregate', 'c1', true)\n  .finish('completed')\nconst last = bus\n  .replay(0)\n  .filter(e => e.type === 'STATE_DELTA')\n  .at(-1)\nconsole.assert(last.to === bus.state, '状态与事件不一致')\nconsole.assert(bus.summary().state === 'completed')",
             "note": "examples/atlas/run.mjs 的「任务状态机与断线重放」断言覆盖这条性质。"
           },
           "_eid": "deep-088-c0"

@@ -4,10 +4,14 @@
 //   零密钥起步：node examples/starter/run.mjs --stub
 // 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
 
-const old = await store.get(ns, 'profile.channel');
+const old = await store.get(ns, 'profile.channel')
 if (old && old.value !== candidate.value) {
-  await store.markSuperseded(old.id, candidate.id);
-  await audit.append({ type: 'memory.conflict', old: old.id, next: candidate.id,
-    reason: 'user_stated_later' });
+  await store.markSuperseded(old.id, candidate.id)
+  await audit.append({
+    type: 'memory.conflict',
+    old: old.id,
+    next: candidate.id,
+    reason: 'user_stated_later'
+  })
 }
-await store.put(ns, 'profile.channel', candidate);
+await store.put(ns, 'profile.channel', candidate)

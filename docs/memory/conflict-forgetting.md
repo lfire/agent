@@ -40,11 +40,16 @@ description: 能处理互相矛盾的记忆，并设计可审计的遗忘机制
 ```js
 const RANK = { user_settings: 3, human_review: 2, model_proposed: 1 }
 function merge(rows) {
-  const s = [...rows].sort((a, b) =>
-    RANK[b.source] - RANK[a.source] || b.created_at - a.created_at)
+  const s = [...rows].sort(
+    (a, b) => RANK[b.source] - RANK[a.source] || b.created_at - a.created_at
+  )
   if (RANK[s[0].source] === RANK[s[1]?.source] && s[0].value !== s[1]?.value)
     return { status: 'conflicted', askUser: true }
-  return { status: 'resolved', value: s[0].value, supersedes: s.slice(1).map(r => r.id) }
+  return {
+    status: 'resolved',
+    value: s[0].value,
+    supersedes: s.slice(1).map(r => r.id)
+  }
 }
 ```
 
@@ -59,13 +64,17 @@ function merge(rows) {
 **冲突合并**
 
 ```ts
-const old = await store.get(ns, 'profile.channel');
+const old = await store.get(ns, 'profile.channel')
 if (old && old.value !== candidate.value) {
-  await store.markSuperseded(old.id, candidate.id);
-  await audit.append({ type: 'memory.conflict', old: old.id, next: candidate.id,
-    reason: 'user_stated_later' });
+  await store.markSuperseded(old.id, candidate.id)
+  await audit.append({
+    type: 'memory.conflict',
+    old: old.id,
+    next: candidate.id,
+    reason: 'user_stated_later'
+  })
 }
-await store.put(ns, 'profile.channel', candidate);
+await store.put(ns, 'profile.channel', candidate)
 ```
 
 > 冲突要留痕，这是合规场景里最常被追问的一条。

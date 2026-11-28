@@ -63,13 +63,13 @@ Faithfulness 问「答案里的结论能不能被引用片段支持」：Recall 
 
 ```ts
 for (const case_ of dataset) {
-  const hits = await retrieve(case_.question, case_.tenant);
-  metrics.recall.push(containsGold(hits, case_.goldIds));
-  metrics.acl.push(hits.every(h => h.acl.includes(case_.tenant)));
-  const answer = await generate(case_.question, hits);
-  metrics.faithful.push(await judge(answer, hits));   // 规则 + LLM-as-a-Judge
+  const hits = await retrieve(case_.question, case_.tenant)
+  metrics.recall.push(containsGold(hits, case_.goldIds))
+  metrics.acl.push(hits.every(h => h.acl.includes(case_.tenant)))
+  const answer = await generate(case_.question, hits)
+  metrics.faithful.push(await judge(answer, hits)) // 规则 + LLM-as-a-Judge
 }
-assert(metrics.acl.every(Boolean), '权限隔离未通过，禁止上线');
+assert(metrics.acl.every(Boolean), '权限隔离未通过，禁止上线')
 ```
 
 > 合规指标是硬门禁，不参与加权平均，一票否决。

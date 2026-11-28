@@ -40,11 +40,17 @@ L10 的协作能跑文字任务；L11 把输入输出扩展到图片、表格、
 ```js
 if (buf.length > 5 * 1024 * 1024) return fail('TOO_LARGE')
 if (!['image/png', 'image/jpeg'].includes(mime)) return fail('UNSUPPORTED_FORMAT')
-const ocr = await extractFields(buf)   // { orderId, timestamp, errorCode }
-const user = { role: 'user', content: [
-  { type: 'text', text: `已知字段：${JSON.stringify(ocr)}；请判断异常区域与原因` },
-  { type: 'image_url', image_url: { url: `data:${mime};base64,${b64}`, detail: 'high' } }
-]}
+const ocr = await extractFields(buf) // { orderId, timestamp, errorCode }
+const user = {
+  role: 'user',
+  content: [
+    { type: 'text', text: `已知字段：${JSON.stringify(ocr)}；请判断异常区域与原因` },
+    {
+      type: 'image_url',
+      image_url: { url: `data:${mime};base64,${b64}`, detail: 'high' }
+    }
+  ]
+}
 ```
 
 > 校验失败时降级为「请重新上传」，而不是让模型基于缺失图片继续推理。
@@ -58,13 +64,18 @@ const user = { role: 'user', content: [
 **图片作为消息内容**
 
 ```ts
-const messages = [{
-  role: 'user',
-  content: [
-    { type: 'text', text: '指出这张截图里的报错区域，并说明可能的含义。' },
-    { type: 'image_url', image_url: { url: `data:image/png;base64,${b64}`, detail: 'high' } }
-  ]
-}];
+const messages = [
+  {
+    role: 'user',
+    content: [
+      { type: 'text', text: '指出这张截图里的报错区域，并说明可能的含义。' },
+      {
+        type: 'image_url',
+        image_url: { url: `data:image/png;base64,${b64}`, detail: 'high' }
+      }
+    ]
+  }
+]
 // 精确字段交给 OCR + 规则，不让视觉模型直接给金额/单号
 ```
 

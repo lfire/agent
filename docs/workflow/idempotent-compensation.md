@@ -39,9 +39,9 @@ description: 能为跨多个系统的长任务设计补偿路径
 
 ```js
 const STEPS = [
-  { do: 'create_draft',  undo: 'delete_draft' },
-  { do: 'send_notice',   undo: 'send_correction', requiresReceipt: true },
-  { do: 'debit_quota',   undo: 'credit_quota' }
+  { do: 'create_draft', undo: 'delete_draft' },
+  { do: 'send_notice', undo: 'send_correction', requiresReceipt: true },
+  { do: 'debit_quota', undo: 'credit_quota' }
 ]
 async function compensate(fromIndex, ctx) {
   for (let i = fromIndex; i >= 0; i--)

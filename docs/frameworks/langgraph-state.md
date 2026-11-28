@@ -33,13 +33,14 @@ LangGraph（状态图）把流程写成显式三元组：State 定义共享数�
 
 ```js
 const State = Annotation.Root({
-  messages: Annotation(reducerAppend),        // 追加，不覆盖
+  messages: Annotation(reducerAppend), // 追加，不覆盖
   approval: Annotation({ reducer: (a, b) => b ?? a }),
   revision: Annotation({ reducer: (a, b) => b ?? a })
 })
 graph.addNode('human_review', waitForHuman)
 graph.addConditionalEdges('human_review', s =>
-  s.approval === 'rejected' ? 'calculate' : 'publish')
+  s.approval === 'rejected' ? 'calculate' : 'publish'
+)
 ```
 
 > reducer 写错是状态图最常见的静默 bug：症状是「历史莫名只剩最后一条」。
@@ -61,8 +62,10 @@ graph.addConditionalEdges('human_review', s =>
 ```js
 const final = await graph.invoke(initial, { configurable: { thread_id } })
 const appended = trace.events.filter(e => e.type === 'node.append').length
-console.assert(final.messages.length === initial.messages.length + appended,
-  'Reducer 可能把 messages 覆盖掉了')
+console.assert(
+  final.messages.length === initial.messages.length + appended,
+  'Reducer 可能把 messages 覆盖掉了'
+)
 console.assert(final.messages.at(-1).role === 'assistant')
 ```
 
@@ -77,11 +80,11 @@ const graph = new StateGraph(OrderState)
   .addNode('approve', humanApproval)
   .addNode('commit', writeBack)
   .addEdge(START, 'triage')
-  .addConditionalEdges('triage', r => r.risky ? 'approve' : 'expert')
+  .addConditionalEdges('triage', r => (r.risky ? 'approve' : 'expert'))
   .addEdge('approve', 'commit')
-  .addEdge('expert', END);
+  .addEdge('expert', END)
 
-const app = graph.compile({ checkpointer, interruptBefore: ['approve'] });
+const app = graph.compile({ checkpointer, interruptBefore: ['approve'] })
 ```
 
 > `interruptBefore` 让「等待人工」成为图的一等公民，而不是靠 sleep 轮询。

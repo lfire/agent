@@ -70,10 +70,11 @@ console.assert(out.messages.length >= 5, '工具结果没有回注')
 **流式事件里能读到什么**
 
 ```ts
-for await (const [mode, chunk] of await graph.stream(input, { streamMode: ['updates',
-  'messages'] })) {
-  if (mode === 'messages') renderToken(chunk);        // 逐 Token 输出
-  if (mode === 'updates') console.log('节点状态更新:', Object.keys(chunk));
+for await (const [mode, chunk] of await graph.stream(input, {
+  streamMode: ['updates', 'messages']
+})) {
+  if (mode === 'messages') renderToken(chunk) // 逐 Token 输出
+  if (mode === 'updates') console.log('节点状态更新:', Object.keys(chunk))
 }
 ```
 

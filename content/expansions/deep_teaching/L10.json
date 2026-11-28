@@ -13,7 +13,7 @@
           "code": {
             "title": "把跳数上限写进拓扑配置",
             "lang": "js",
-            "body": "const topology = {\n  mode: 'supervisor', maxHops: 6, maxDelegations: 4,\n  requireArtifactContract: true, onOverflow: 'escalate'\n}\nif (trace.hops > topology.maxHops)\n  return { stopped: 'HOP_LIMIT', partialArtifacts: collectApproved() }",
+            "body": "const topology = {\n  mode: 'supervisor',\n  maxHops: 6,\n  maxDelegations: 4,\n  requireArtifactContract: true,\n  onOverflow: 'escalate'\n}\nif (trace.hops > topology.maxHops)\n  return { stopped: 'HOP_LIMIT', partialArtifacts: collectApproved() }",
             "note": "第 045 讲的预算在多 Agent 层要按「跳数 + 委派数」两个维度计，不能只管单个 Agent 的步数。"
           }
         },
@@ -38,7 +38,7 @@
           "code": {
             "title": "一份带禁止项的委派契约",
             "lang": "json",
-            "body": "{ \"delegation_id\": \"d-3\", \"assignee\": \"analyst\",\n  \"goal\": \"核对 2026Q4 销售同比并给出异动归因\",\n  \"inputs\": [\"workspace://r-7/sales@v2.csv\", \"dataset://baseline@2025Q4\"],\n  \"allowed_tools\": [\"aggregate\", \"chart\"],\n  \"output_schema\": \"analysis/v1\", \"done_when\": \"三项归因各带一次可复现计算\",\n  \"forbidden\": [\"refund\", \"读其他租户数据\", \"写长期记忆\"] }",
+            "body": "{\n  \"delegation_id\": \"d-3\",\n  \"assignee\": \"analyst\",\n  \"goal\": \"核对 2026Q4 销售同比并给出异动归因\",\n  \"inputs\": [\n    \"workspace://r-7/sales@v2.csv\",\n    \"dataset://baseline@2025Q4\"\n  ],\n  \"allowed_tools\": [\n    \"aggregate\",\n    \"chart\"\n  ],\n  \"output_schema\": \"analysis/v1\",\n  \"done_when\": \"三项归因各带一次可复现计算\",\n  \"forbidden\": [\n    \"refund\",\n    \"读其他租户数据\",\n    \"写长期记忆\"\n  ]\n}",
             "note": "forbidden 要在子 Agent 的 toolsList 与 execute 两层同时生效，见第 030 讲。"
           }
         },
@@ -120,7 +120,7 @@
           "code": {
             "title": "统一评测口径的对照脚本",
             "lang": "js",
-            "body": "for (const impl of [autoGenRunner, crewRunner, sopRunner]) {\n  const r = await runEvalSuite(impl, FIXTURES_20)\n  console.log({ impl: impl.name, hops: r.avgHops, p95: r.p95Ms,\n    tokens: r.totalTokens, deterministic: r.sameOnRerun,\n    gate: gate(r.results, baseline) })\n}",
+            "body": "for (const impl of [autoGenRunner, crewRunner, sopRunner]) {\n  const r = await runEvalSuite(impl, FIXTURES_20)\n  console.log({\n    impl: impl.name,\n    hops: r.avgHops,\n    p95: r.p95Ms,\n    tokens: r.totalTokens,\n    deterministic: r.sameOnRerun,\n    gate: gate(r.results, baseline)\n  })\n}",
             "note": "deterministic 为 false 时，第 099 讲的回归门禁就失去意义——这是硬淘汰项。"
           }
         }
@@ -138,7 +138,7 @@
           "code": {
             "title": "Agent Card 的最小字段",
             "lang": "json",
-            "body": "{ \"name\": \"report-agent\", \"version\": \"2.0\",\n  \"url\": \"https://agent.example.com/a2a\",\n  \"capabilities\": { \"streaming\": true, \"pushNotifications\": false },\n  \"skills\": [{ \"id\": \"quarterly-report\",\n    \"inputModes\": [\"application/json\"], \"outputModes\": [\"application/pdf\"] }],\n  \"auth\": { \"schemes\": [\"bearer\"] }, \"security\": { \"scopes\": [\"report:write\"] } }",
+            "body": "{\n  \"name\": \"report-agent\",\n  \"version\": \"2.0\",\n  \"url\": \"https://agent.example.com/a2a\",\n  \"capabilities\": {\n    \"streaming\": true,\n    \"pushNotifications\": false\n  },\n  \"skills\": [\n    {\n      \"id\": \"quarterly-report\",\n      \"inputModes\": [\n        \"application/json\"\n      ],\n      \"outputModes\": [\n        \"application/pdf\"\n      ]\n    }\n  ],\n  \"auth\": {\n    \"schemes\": [\n      \"bearer\"\n    ]\n  },\n  \"security\": {\n    \"scopes\": [\n      \"report:write\"\n    ]\n  }\n}",
             "note": "Agent Card 是「对方能做什么、怎么连、要什么权限」的可发现声明，不是提示词。"
           }
         },
@@ -188,7 +188,7 @@
           "code": {
             "title": "重放断言：状态与最后一条事件一致",
             "lang": "js",
-            "body": "const bus = createTaskBus('r-7')\nbus.submit({ task: 'report' }).transition('working')\n  .toolStart('aggregate', 'c1').toolEnd('aggregate', 'c1', true)\n  .finish('completed')\nconst last = bus.replay(0).filter(e => e.type === 'STATE_DELTA').at(-1)\nconsole.assert(last.to === bus.state, '状态与事件不一致')\nconsole.assert(bus.summary().state === 'completed')",
+            "body": "const bus = createTaskBus('r-7')\nbus\n  .submit({ task: 'report' })\n  .transition('working')\n  .toolStart('aggregate', 'c1')\n  .toolEnd('aggregate', 'c1', true)\n  .finish('completed')\nconst last = bus\n  .replay(0)\n  .filter(e => e.type === 'STATE_DELTA')\n  .at(-1)\nconsole.assert(last.to === bus.state, '状态与事件不一致')\nconsole.assert(bus.summary().state === 'completed')",
             "note": "examples/atlas/run.mjs 的「任务状态机与断线重放」断言覆盖这条性质。"
           }
         },

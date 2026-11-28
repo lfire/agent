@@ -15,12 +15,23 @@ description: 能把 RAG 从一次性前缀升级成由 Agent 决策的检索循�
 
 ```ts
 const tools = [
-  { name: 'retrieve', schema: { query: string, scope: enum(['policy','manual','ticket']),
-    topK: number }, exec: searchIndex },
-  { name: 'evidence_check', schema: { claim: string, chunk_ids: string[] }, exec: verifySupport }
-];
+  {
+    name: 'retrieve',
+    schema: {
+      query: string,
+      scope: enum(['policy', 'manual', 'ticket']),
+      topK: number
+    },
+    exec: searchIndex
+  },
+  {
+    name: 'evidence_check',
+    schema: { claim: string, chunk_ids: string[] },
+    exec: verifySupport
+  }
+]
 // 完成判据：每个结论都有支持片段，且没有未解决的冲突
-const done = state => state.claims.every(c => c.supported) && !state.conflicts.length;
+const done = state => state.claims.every(c => c.supported) && !state.conflicts.length
 ```
 
 > 把「够不够」写成程序判据，检索循环才不会变成无限补查。
@@ -47,8 +58,12 @@ Agentic RAG 最容易踩的坑，是把「检索次数」当成「证据充分�
 
 ```js
 register('retrieve', {
-  schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
-  run: async (a) => ({ query: a.query })
+  schema: {
+    type: 'object',
+    properties: { query: { type: 'string' } },
+    required: ['query']
+  },
+  run: async a => ({ query: a.query })
 })
 // Runtime 循环里：证据不足 → 再提一次 retrieve → 回注 → 再判断
 ```

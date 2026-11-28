@@ -5,10 +5,10 @@
 // 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
 
 function rrf(lists: string[][], k = 60) {
-  const score = new Map<string, number>();
+  const score = new Map<string, number>()
   for (const list of lists) {
-    list.forEach((id, rank) => score.set(id, (score.get(id) || 0) + 1 / (k + rank + 1)));
+    list.forEach((id, rank) => score.set(id, (score.get(id) || 0) + 1 / (k + rank + 1)))
   }
-  return [...score].sort((a, b) => b[1] - a[1]).map(([id]) => id);
+  return [...score].sort((a, b) => b[1] - a[1]).map(([id]) => id)
 }
-const candidates = rrf([vectorHits.map(h => h.id), bm25Hits.map(h => h.id)]);
+const candidates = rrf([vectorHits.map(h => h.id), bm25Hits.map(h => h.id)])

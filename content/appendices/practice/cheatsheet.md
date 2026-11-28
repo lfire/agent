@@ -29,16 +29,16 @@ description: Agent 工程常用协议、字段、判据与代码片段的一页�
 
 ```ts
 for (let step = 0; step < MAX_STEPS; step++) {
-  guard(state);                          // 步数 / Token / 写次数 / 重复动作
-  const reply = await llm(messages, { tools });
-  messages.push(reply);
-  if (!reply.tool_calls?.length) return verify(reply, trace);
+  guard(state) // 步数 / Token / 写次数 / 重复动作
+  const reply = await llm(messages, { tools })
+  messages.push(reply)
+  if (!reply.tool_calls?.length) return verify(reply, trace)
   for (const call of reply.tool_calls) {
-    const res = await execute(call, ctx);  // 校验 / 鉴权 / 幂等 / 超时
-    messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(res) });
+    const res = await execute(call, ctx) // 校验 / 鉴权 / 幂等 / 超时
+    messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(res) })
   }
 }
-throw new Error('budget_exceeded');
+throw new Error('budget_exceeded')
 ```
 
 ## 4 · MCP 速查

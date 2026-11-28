@@ -35,10 +35,16 @@ description: 能把 Agent 执行过程变成前端可消费的事件流，并建
 
 ```js
 const bus = createTaskBus('r-7')
-bus.submit({ task: 'report' }).transition('working')
-  .toolStart('aggregate', 'c1').toolEnd('aggregate', 'c1', true)
+bus
+  .submit({ task: 'report' })
+  .transition('working')
+  .toolStart('aggregate', 'c1')
+  .toolEnd('aggregate', 'c1', true)
   .finish('completed')
-const last = bus.replay(0).filter(e => e.type === 'STATE_DELTA').at(-1)
+const last = bus
+  .replay(0)
+  .filter(e => e.type === 'STATE_DELTA')
+  .at(-1)
 console.assert(last.to === bus.state, '状态与事件不一致')
 console.assert(bus.summary().state === 'completed')
 ```

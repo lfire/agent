@@ -41,7 +41,10 @@ const fused = new Map()
 for (const list of [vectorRanking, bm25Ranking]) {
   list.forEach((id, rank) => fused.set(id, (fused.get(id) || 0) + 1 / (K0 + rank + 1)))
 }
-const top = [...fused].sort((a, b) => b[1] - a[1]).slice(0, 5).map(x => x[0])
+const top = [...fused]
+  .sort((a, b) => b[1] - a[1])
+  .slice(0, 5)
+  .map(x => x[0])
 ```
 
 > 想加权某一路时给该路乘一个系数即可；先用评测集扫系数，别凭直觉设 0.7/0.3。
@@ -58,13 +61,13 @@ const top = [...fused].sort((a, b) => b[1] - a[1]).slice(0, 5).map(x => x[0])
 
 ```ts
 function rrf(lists: string[][], k = 60) {
-  const score = new Map<string, number>();
+  const score = new Map<string, number>()
   for (const list of lists) {
-    list.forEach((id, rank) => score.set(id, (score.get(id) || 0) + 1 / (k + rank + 1)));
+    list.forEach((id, rank) => score.set(id, (score.get(id) || 0) + 1 / (k + rank + 1)))
   }
-  return [...score].sort((a, b) => b[1] - a[1]).map(([id]) => id);
+  return [...score].sort((a, b) => b[1] - a[1]).map(([id]) => id)
 }
-const candidates = rrf([vectorHits.map(h => h.id), bm25Hits.map(h => h.id)]);
+const candidates = rrf([vectorHits.map(h => h.id), bm25Hits.map(h => h.id)])
 ```
 
 > 融合后进入精排，不要把融合分数直接当最终相关性。

@@ -39,8 +39,11 @@ LCEL 的写法形如 `const chain = prompt.pipe(model).withFallback(fallbackMode
 const traced = (name, runnable) => ({
   async invoke(input, opts) {
     const t = Date.now()
-    try { return await runnable.invoke(input, opts) }
-    finally { trace.emit({ step, type: 'component', name, ms: Date.now() - t }) }
+    try {
+      return await runnable.invoke(input, opts)
+    } finally {
+      trace.emit({ step, type: 'component', name, ms: Date.now() - t })
+    }
   }
 })
 const chain = traced('prompt', prompt)
@@ -68,7 +71,8 @@ const chain = traced('prompt', prompt)
 const results = await chain.batch(inputs, { maxConcurrency: 5, returnExceptions: true })
 const failed = results.filter(r => r instanceof Error)
 trace.emit({ type: 'batch', total: results.length, failed: failed.length })
-if (failed.length) return { partial: true, succeeded: results.filter(r => !(r instanceof Error)) }
+if (failed.length)
+  return { partial: true, succeeded: results.filter(r => !(r instanceof Error)) }
 ```
 
 > `returnExceptions` 让单条失败不拖垮整批，与第 020 讲的部分失败处理一致。
@@ -80,13 +84,16 @@ const chain = RunnableSequence.from([
   {
     policy: retriever.pipe(promptA).pipe(model),
     orders: RunnableLambda.from(lookupOrders),
-    question: (input) => input.question
+    question: input => input.question
   },
   promptB.withFallbacks([simplePrompt]),
   model.withRetry({ stopAfterAttempt: 2 }),
   new JsonOutputParser()
-]);
-const result = await chain.invoke({ question }, { callbacks: [tracer], tags: ['lesson-059'] });
+])
+const result = await chain.invoke(
+  { question },
+  { callbacks: [tracer], tags: ['lesson-059'] }
+)
 ```
 
 > 并行分支会在进入下一节点前合并结果；tags 让 Trace 可按实验分组。

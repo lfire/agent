@@ -36,7 +36,7 @@
           "code": {
             "title": "一步的骨架（guard → 模型 → 执行 → 回注）",
             "lang": "js",
-            "body": "for (let step = 0; step < maxSteps; step++) {\n  const reply = script[Math.min(cursor++, script.length - 1)]\n  trace.emit({ step, type: 'model.call', tokens: reply.usage?.total_tokens || 0 })\n  messages.push({ role: 'assistant', content: reply.content ?? null, ...(reply.tool_calls?.length ? { tool_calls: reply.tool_calls } : {}) })\n  if (!reply.tool_calls?.length) return { answer: reply.content, steps: step + 1, trace }\n  for (const call of reply.tool_calls) { /* execute + 回注 */ }\n}",
+            "body": "for (let step = 0; step < maxSteps; step++) {\n  const reply = script[Math.min(cursor++, script.length - 1)]\n  trace.emit({ step, type: 'model.call', tokens: reply.usage?.total_tokens || 0 })\n  messages.push({\n    role: 'assistant',\n    content: reply.content ?? null,\n    ...(reply.tool_calls?.length ? { tool_calls: reply.tool_calls } : {})\n  })\n  if (!reply.tool_calls?.length)\n    return { answer: reply.content, steps: step + 1, trace }\n  for (const call of reply.tool_calls) {\n    /* execute + 回注 */\n  }\n}",
             "note": "第 045 讲会在这段前面补重复检测与多维预算；第 048 讲要求你能逐行解释每一处确定性保证。"
           },
           "_eid": "deep-041-c0"
@@ -252,7 +252,7 @@
           "kind": "code",
           "title": "事件而不是日志行",
           "lang": "ts",
-          "code": "trace.emit({\n  run_id, step, type: 'tool.call',\n  tool: call.name, args_redacted: redact(call.args),\n  tool_call_id: call.id, status: result.ok ? 'ok' : 'error',\n  duration_ms: Date.now() - t0, tokens: usage.total_tokens,\n  state_diff: diff(before, after)\n});",
+          "code": "trace.emit({\n  run_id,\n  step,\n  type: 'tool.call',\n  tool: call.name,\n  args_redacted: redact(call.args),\n  tool_call_id: call.id,\n  status: result.ok ? 'ok' : 'error',\n  duration_ms: Date.now() - t0,\n  tokens: usage.total_tokens,\n  state_diff: diff(before, after)\n})",
           "note": "结构化事件才能被查询、聚合与回放；自由文本日志做不到。"
         },
         {
@@ -407,7 +407,7 @@
           "code": {
             "title": "带依赖的计划节点",
             "lang": "js",
-            "body": "const plan = [\n  { id: 1, name: 'sales',   needs: [], artifact: 'sales.csv' },\n  { id: 2, name: 'cost',    needs: [], artifact: 'cost.csv' },\n  { id: 3, name: 'baseline',needs: [], artifact: 'base.csv' },\n  { id: 4, name: 'yoy',     needs: [1, 3], artifact: 'yoy.json' },\n  { id: 6, name: 'draft',   needs: [4, 5], artifact: 'draft.md' }\n]\nconst ready = plan.filter(n => n.needs.every(d => done.has(d)))",
+            "body": "const plan = [\n  { id: 1, name: 'sales', needs: [], artifact: 'sales.csv' },\n  { id: 2, name: 'cost', needs: [], artifact: 'cost.csv' },\n  { id: 3, name: 'baseline', needs: [], artifact: 'base.csv' },\n  { id: 4, name: 'yoy', needs: [1, 3], artifact: 'yoy.json' },\n  { id: 6, name: 'draft', needs: [4, 5], artifact: 'draft.md' }\n]\nconst ready = plan.filter(n => n.needs.every(d => done.has(d)))",
             "note": "第 069 讲的产物版本控制、第 072 讲的演示文稿流水线，都用这种 needs 数组表达依赖。"
           },
           "_eid": "deep-043-c0"
@@ -468,7 +468,7 @@
           "kind": "code",
           "title": "把计划建成可校验的 DAG",
           "lang": "ts",
-          "code": "const plan = {\n  goal: '生成本季度售后分析',\n  done_when: '报告含三类指标且每个数字可追溯到查询',\n  tasks: [\n    { id: 't1', name: '查退款率', needs: [], tool: 'sql_query' },\n    { id: 't2', name: '查物流时效', needs: [], tool: 'sql_query' },\n    { id: 't3', name: '合并分析', needs: ['t1', 't2'], tool: 'compose' }\n  ]\n};\nassertAcyclic(plan.tasks);        // 环会让执行永远不结束",
+          "code": "const plan = {\n  goal: '生成本季度售后分析',\n  done_when: '报告含三类指标且每个数字可追溯到查询',\n  tasks: [\n    { id: 't1', name: '查退款率', needs: [], tool: 'sql_query' },\n    { id: 't2', name: '查物流时效', needs: [], tool: 'sql_query' },\n    { id: 't3', name: '合并分析', needs: ['t1', 't2'], tool: 'compose' }\n  ]\n}\nassertAcyclic(plan.tasks) // 环会让执行永远不结束",
           "note": "done_when 必须可判定，否则「完成」由模型说了算。"
         },
         {
@@ -558,7 +558,7 @@
           "code": {
             "title": "收束前的证据校验",
             "lang": "js",
-            "body": "const okTools = trace.events.filter(e => e.type === 'tool.call' && e.status === 'ok').length\nconst claims = /已退款|已发送/.test(String(reply.content || ''))\nif (claims && okTools === 0) throw new Error('CLAIM_WITHOUT_EVIDENCE')\ntrace.emit({ step, type: 'verify.ok', reason: 'answer' })",
+            "body": "const okTools = trace.events.filter(\n  e => e.type === 'tool.call' && e.status === 'ok'\n).length\nconst claims = /已退款|已发送/.test(String(reply.content || ''))\nif (claims && okTools === 0) throw new Error('CLAIM_WITHOUT_EVIDENCE')\ntrace.emit({ step, type: 'verify.ok', reason: 'answer' })",
             "note": "examples/atlas/runtime.mjs · 把正则换成业务动作清单，就是生产版的 verify。"
           },
           "_eid": "deep-044-c0"
@@ -582,7 +582,7 @@
           "code": {
             "title": "完成判据的三条断言",
             "lang": "js",
-            "body": "async function doneWhen(node, artifact) {\n  const checks = [\n    artifact.exists && artifact.size > 0,\n    schemaValidate(artifact, node.output_schema).ok,\n    everyNumberRecomputable(artifact, node.input_refs)\n  ]\n  if (checks.every(Boolean)) return { done: true }\n  return { done: false, code: checks.indexOf(false) === 0 ? 'NO_ARTIFACT'\n    : checks.indexOf(false) === 1 ? 'SCHEMA_INVALID' : 'ARTIFACT_INVALID' }\n}",
+            "body": "async function doneWhen(node, artifact) {\n  const checks = [\n    artifact.exists && artifact.size > 0,\n    schemaValidate(artifact, node.output_schema).ok,\n    everyNumberRecomputable(artifact, node.input_refs)\n  ]\n  if (checks.every(Boolean)) return { done: true }\n  return {\n    done: false,\n    code:\n      checks.indexOf(false) === 0\n        ? 'NO_ARTIFACT'\n        : checks.indexOf(false) === 1\n          ? 'SCHEMA_INVALID'\n          : 'ARTIFACT_INVALID'\n  }\n}",
             "note": "返回具体 code，第 047 讲的恢复策略表才能按类型选动作。"
           },
           "_eid": "deep-044-c2"
@@ -591,7 +591,7 @@
           "kind": "code",
           "title": "可判定的完成判据",
           "lang": "ts",
-          "code": "function isDone(state: PlanState) {\n  return state.tasks.every(t => t.status === 'done')\n    && state.artifacts.length >= 3\n    && state.artifacts.every(a => a.citations.length > 0)\n    && state.budget.remainingSteps > 0;\n}\n// 重规划只标记受影响节点，已完成产物不重置\nfunction replan(state, failedTask) {\n  const affected = descendants(failedTask, state.tasks);\n  return { ...state, version: state.version + 1,\n    tasks: state.tasks.map(t => affected.has(t.id) ? { ...t, status: 'pending' } : t) };\n}",
+          "code": "function isDone(state: PlanState) {\n  return (\n    state.tasks.every(t => t.status === 'done') &&\n    state.artifacts.length >= 3 &&\n    state.artifacts.every(a => a.citations.length > 0) &&\n    state.budget.remainingSteps > 0\n  )\n}\n// 重规划只标记受影响节点，已完成产物不重置\nfunction replan(state, failedTask) {\n  const affected = descendants(failedTask, state.tasks)\n  return {\n    ...state,\n    version: state.version + 1,\n    tasks: state.tasks.map(t => (affected.has(t.id) ? { ...t, status: 'pending' } : t))\n  }\n}",
           "note": "把完成判据写成代码，而不是写进提示词让模型自评。"
         },
         {
@@ -707,7 +707,7 @@
           "kind": "code",
           "title": "重复动作检测",
           "lang": "ts",
-          "code": "const seen = new Map<string, number>();\nfunction guard(call: ToolCall) {\n  const key = call.name + ':' + stableStringify(call.args);\n  const n = (seen.get(key) || 0) + 1;\n  seen.set(key, n);\n  if (n >= 2) throw new BudgetError('REPEATED_ACTION', { key });\n  if (usedTokens > BUDGET.tokens) throw new BudgetError('TOKEN_LIMIT');\n  if (writeCount > BUDGET.writes) throw new BudgetError('WRITE_LIMIT');\n}",
+          "code": "const seen = new Map<string, number>()\nfunction guard(call: ToolCall) {\n  const key = call.name + ':' + stableStringify(call.args)\n  const n = (seen.get(key) || 0) + 1\n  seen.set(key, n)\n  if (n >= 2) throw new BudgetError('REPEATED_ACTION', { key })\n  if (usedTokens > BUDGET.tokens) throw new BudgetError('TOKEN_LIMIT')\n  if (writeCount > BUDGET.writes) throw new BudgetError('WRITE_LIMIT')\n}",
           "note": "同一动作第二次出现就该中断或强制换策略，这是最便宜的死循环防护。"
         },
         {
@@ -855,7 +855,7 @@
           "kind": "code",
           "title": "答案与轨迹对齐",
           "lang": "ts",
-          "code": "function verify(answer: string, trace: TraceEvent[]) {\n  const claimed = extractActions(answer);              // 「已退款」「已发送」\n  for (const c of claimed) {\n    const ev = trace.find(e => e.type === 'tool.call' && e.tool === c.tool && e.status === 'ok');\n    if (!ev) throw new VerificationError('CLAIM_WITHOUT_EVIDENCE', c);\n  }\n  return true;\n}",
+          "code": "function verify(answer: string, trace: TraceEvent[]) {\n  const claimed = extractActions(answer) // 「已退款」「已发送」\n  for (const c of claimed) {\n    const ev = trace.find(\n      e => e.type === 'tool.call' && e.tool === c.tool && e.status === 'ok'\n    )\n    if (!ev) throw new VerificationError('CLAIM_WITHOUT_EVIDENCE', c)\n  }\n  return true\n}",
           "note": "校验器读的是应用侧事实，不是模型自评。"
         },
         {
@@ -925,7 +925,7 @@
           "code": {
             "title": "把三类校验写成可返回的枚举",
             "lang": "js",
-            "body": "function verify(reply, trace, artifacts) {\n  if (/已退款|已发送/.test(reply.content || '') && !trace.hasOk('refund'))\n    return { ok: false, code: 'CLAIM_WITHOUT_EVIDENCE' }\n  if (trace.emptyResults && !reply.refused) return { ok: false, code: 'EMPTY_AS_SUCCESS' }\n  if (conflicting(trace.sources)) return { ok: false, code: 'EVIDENCE_CONFLICT' }\n  if (!artifacts.every(a => a.exists && a.schemaOk)) return { ok: false, code: 'ARTIFACT_INVALID' }\n  return { ok: true }\n}",
+            "body": "function verify(reply, trace, artifacts) {\n  if (/已退款|已发送/.test(reply.content || '') && !trace.hasOk('refund'))\n    return { ok: false, code: 'CLAIM_WITHOUT_EVIDENCE' }\n  if (trace.emptyResults && !reply.refused)\n    return { ok: false, code: 'EMPTY_AS_SUCCESS' }\n  if (conflicting(trace.sources)) return { ok: false, code: 'EVIDENCE_CONFLICT' }\n  if (!artifacts.every(a => a.exists && a.schemaOk))\n    return { ok: false, code: 'ARTIFACT_INVALID' }\n  return { ok: true }\n}",
             "note": "返回 code 而不是布尔值，第 047 讲才能按 code 选恢复策略。"
           },
           "_eid": "deep-046-c1"
@@ -984,7 +984,7 @@
           "code": {
             "title": "恢复策略表驱动，而不是散落的 if",
             "lang": "js",
-            "body": "const POLICY = {\n  INVALID_PARAM:      { action: 'retry',  quota: 2 },\n  TIMEOUT:            { action: 'query',  then: 'resume' },\n  NOT_FOUND:          { action: 'rewrite_query' },\n  FORBIDDEN:          { action: 'abort',  audit: true },\n  EVIDENCE_CONFLICT:  { action: 'human' },\n  STEP_LIMIT:         { action: 'checkpoint_and_escalate' }\n}\nconst p = POLICY[result.error?.code] || { action: 'human' }",
+            "body": "const POLICY = {\n  INVALID_PARAM: { action: 'retry', quota: 2 },\n  TIMEOUT: { action: 'query', then: 'resume' },\n  NOT_FOUND: { action: 'rewrite_query' },\n  FORBIDDEN: { action: 'abort', audit: true },\n  EVIDENCE_CONFLICT: { action: 'human' },\n  STEP_LIMIT: { action: 'checkpoint_and_escalate' }\n}\nconst p = POLICY[result.error?.code] || { action: 'human' }",
             "note": "新增一种错误只改表，不必改循环——与第 022 讲的错误分类表是同一套设计。"
           },
           "_eid": "deep-047-c0"
@@ -1176,7 +1176,7 @@
         {
           "kind": "linebyline",
           "title": "Runtime 主干逐行解析",
-          "code": "export class Runtime {\n  constructor(private cfg: Config, private tools: ToolRegistry, private trace: Trace) {}\n\n  async run(task: Task, ctx: Context) {\n    const state = await this.store.load(task.id) ?? initState(task);\n    while (!isDone(state)) {\n      this.guard(state);                       // 步数/Token/写次数/重复动作\n      const reply = await this.model(state.messages, this.tools.visible(ctx));\n      this.trace.model(reply);\n      if (reply.final) { verify(reply, this.trace); await this.store.save(state); return reply; }\n      for (const call of reply.calls) {\n        const res = await this.execute(call, ctx);   // 校验/鉴权/幂等/超时\n        state.messages.push(toolMessage(call.id, res));\n        this.trace.tool(call, res);\n      }\n      state = replanIfNeeded(state);           // 只重置受影响子图\n      await this.store.checkpoint(state);      // 可断点恢复\n    }\n    return this.finish(state);\n  }\n}",
+          "code": "export class Runtime {\n  constructor(\n    private cfg: Config,\n    private tools: ToolRegistry,\n    private trace: Trace\n  ) {}\n\n  async run(task: Task, ctx: Context) {\n    const state = (await this.store.load(task.id)) ?? initState(task)\n    while (!isDone(state)) {\n      this.guard(state) // 步数/Token/写次数/重复动作\n      const reply = await this.model(state.messages, this.tools.visible(ctx))\n      this.trace.model(reply)\n      if (reply.final) {\n        verify(reply, this.trace)\n        await this.store.save(state)\n        return reply\n      }\n      for (const call of reply.calls) {\n        const res = await this.execute(call, ctx) // 校验/鉴权/幂等/超时\n        state.messages.push(toolMessage(call.id, res))\n        this.trace.tool(call, res)\n      }\n      state = replanIfNeeded(state) // 只重置受影响子图\n      await this.store.checkpoint(state) // 可断点恢复\n    }\n    return this.finish(state)\n  }\n}",
           "notes": [
             "依赖注入让模型、工具、存储、审计都可替换与测试|从存储加载状态，支持服务重启后续做|循环条件由程序判定，不靠模型自评|每轮先跑护栏，硬约束优先于任何推理|工具可见范围按身份动态计算|模型事件进 Trace|最终答案先做事实校验再返回|工具执行封装所有安全边界|结果回注形成闭环|失败或冲突时局部重规划|每步落检查点|统一收束出口"
           ]

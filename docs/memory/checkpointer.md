@@ -42,7 +42,7 @@ const cp = await store.latestCheckpoint(threadId)
 const pending = cp.state.pendingWrites || []
 for (const w of pending) {
   const applied = await ledger.exists(w.idempotencyKey)
-  if (applied) markDone(w)          // 已生效，不再执行
+  if (applied) markDone(w) // 已生效，不再执行
 }
 return runtime.resume(cp.messages, cp.step + 1)
 ```
@@ -70,14 +70,14 @@ final_status=completed  duplicate_nodes=0
 
 ```ts
 interface Checkpointer {
-  put(thread: string, ns: string, ckpt: string, state: State): Promise<void>;
-  getTuple(thread: string, ns: string): Promise<{ ckpt: string; state: State } | null>;
-  list(thread: string): Promise<CheckpointMeta[]>;   // 支持回溯到某个版本
+  put(thread: string, ns: string, ckpt: string, state: State): Promise<void>
+  getTuple(thread: string, ns: string): Promise<{ ckpt: string; state: State } | null>
+  list(thread: string): Promise<CheckpointMeta[]> // 支持回溯到某个版本
 }
 
 async function resume(thread: string) {
-  const snap = await store.getTuple(thread, 'main');
-  return snap ? runtime.continueFrom(snap.state) : runtime.start();
+  const snap = await store.getTuple(thread, 'main')
+  return snap ? runtime.continueFrom(snap.state) : runtime.start()
 }
 ```
 

@@ -33,12 +33,12 @@ description: 能为不同失败类型选择恢复策略，并保证恢复过程�
 
 ```js
 const POLICY = {
-  INVALID_PARAM:      { action: 'retry',  quota: 2 },
-  TIMEOUT:            { action: 'query',  then: 'resume' },
-  NOT_FOUND:          { action: 'rewrite_query' },
-  FORBIDDEN:          { action: 'abort',  audit: true },
-  EVIDENCE_CONFLICT:  { action: 'human' },
-  STEP_LIMIT:         { action: 'checkpoint_and_escalate' }
+  INVALID_PARAM: { action: 'retry', quota: 2 },
+  TIMEOUT: { action: 'query', then: 'resume' },
+  NOT_FOUND: { action: 'rewrite_query' },
+  FORBIDDEN: { action: 'abort', audit: true },
+  EVIDENCE_CONFLICT: { action: 'human' },
+  STEP_LIMIT: { action: 'checkpoint_and_escalate' }
 }
 const p = POLICY[result.error?.code] || { action: 'human' }
 ```

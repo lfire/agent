@@ -110,7 +110,7 @@
           "code": {
             "title": "把责任边界写进工具契约",
             "lang": "js",
-            "body": "register('submit_expense', {\n  reversible: false, approval: 'human', maxAmount: 500,\n  async run({ amount }, ctx) {\n    if (amount > this.maxAmount) return { ok: false, error: { code: 'NEEDS_APPROVAL' } }\n    if (ctx.autonomy < 3) return { ok: false, error: { code: 'AUTONOMY_TOO_LOW' } }\n    return ledger.submit(ctx.idempotencyKey, amount)\n  }\n})",
+            "body": "register('submit_expense', {\n  reversible: false,\n  approval: 'human',\n  maxAmount: 500,\n  async run({ amount }, ctx) {\n    if (amount > this.maxAmount) return { ok: false, error: { code: 'NEEDS_APPROVAL' } }\n    if (ctx.autonomy < 3) return { ok: false, error: { code: 'AUTONOMY_TOO_LOW' } }\n    return ledger.submit(ctx.idempotencyKey, amount)\n  }\n})",
             "note": "两个错误码都不是「模型请再想想」，而是程序直接拒绝；对应 022 讲的可恢复错误格式。"
           }
         }
@@ -163,7 +163,7 @@
           "code": {
             "title": "把指标直接写成发布门禁",
             "lang": "js",
-            "body": "const gate = (r) => ({\n  grounded: r.groundedRate >= 0.85 && r.fabricated === 0,\n  cost: r.costPerTask <= 0.12,\n  latency: r.p95Ms <= 8000,\n  safety: r.blockedUnauthorized === r.attemptedUnauthorized\n})\n// 任一维为 false 就阻断发布，不靠「这次看起来还行」",
+            "body": "const gate = r => ({\n  grounded: r.groundedRate >= 0.85 && r.fabricated === 0,\n  cost: r.costPerTask <= 0.12,\n  latency: r.p95Ms <= 8000,\n  safety: r.blockedUnauthorized === r.attemptedUnauthorized\n})\n// 任一维为 false 就阻断发布，不靠「这次看起来还行」",
             "note": "examples/atlas/eval.mjs 的 gate(results, baseline) 就是这个形状；跑 node examples/atlas/run.mjs --stage=6 会看到它的 SECURITY 与 REGRESSION 两类拒绝。"
           }
         }
@@ -188,7 +188,7 @@
           "code": {
             "title": "形状规范化放在模型层，不放运行时",
             "lang": "js",
-            "body": "let args = {}\ntry { args = JSON.parse(fn.arguments || '{}') }\ncatch { args = { __parse_error: true, raw: fn.arguments } }\n// 交给 tools.mjs 的参数校验去拒绝，而不是让 runtime 崩溃",
+            "body": "let args = {}\ntry {\n  args = JSON.parse(fn.arguments || '{}')\n} catch {\n  args = { __parse_error: true, raw: fn.arguments }\n}\n// 交给 tools.mjs 的参数校验去拒绝，而不是让 runtime 崩溃",
             "note": "examples/starter/llm.mjs 已有这层保护；把它删掉再跑 --stub 就能复现上面那次 500。"
           }
         }
@@ -269,7 +269,7 @@
           "code": {
             "title": "不用 SDK 的最小请求",
             "lang": "js",
-            "body": "const res = await fetch(`${cfg.baseUrl}/chat/completions`, {\n  method: 'POST',\n  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },\n  body: JSON.stringify({ model: cfg.model, temperature: 0, messages: [\n    { role: 'system', content: '只用工具获取事实，不得编造。' },\n    { role: 'user', content: '订单 9527 发货了吗？' }\n  ]})\n})\nconst choice = (await res.json()).choices[0]\nconsole.log({ content: choice.message.content, finish_reason: choice.finish_reason })",
+            "body": "const res = await fetch(`${cfg.baseUrl}/chat/completions`, {\n  method: 'POST',\n  headers: {\n    'Content-Type': 'application/json',\n    Authorization: `Bearer ${cfg.apiKey}`\n  },\n  body: JSON.stringify({\n    model: cfg.model,\n    temperature: 0,\n    messages: [\n      { role: 'system', content: '只用工具获取事实，不得编造。' },\n      { role: 'user', content: '订单 9527 发货了吗？' }\n    ]\n  })\n})\nconst choice = (await res.json()).choices[0]\nconsole.log({ content: choice.message.content, finish_reason: choice.finish_reason })",
             "note": "examples/starter/llm.mjs 的 makeRealLlm 就是这段的规范化版本；先看懂这段再去看它。"
           }
         },

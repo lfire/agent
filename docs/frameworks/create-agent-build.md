@@ -37,7 +37,7 @@ middleware 在构建期被包装到模型节点前后，决定日志、限额、
 
 ```js
 const agent = create_agent({ model, tools: TOOLS, systemPrompt, checkpointer })
-console.log(agent.nodes)        // 应含 model / tools / __end__
+console.log(agent.nodes) // 应含 model / tools / __end__
 const out = await agent.invoke({ messages }, { configurable: { thread_id } })
 // 与自研 Runtime 对照：examples/atlas/runtime.mjs 的六处确定性保证是否都还在
 ```
@@ -69,7 +69,7 @@ const State = Annotation.Root({
   messages: Annotation<Msg[]>({ reducer: appendOrReplace, default: () => [] }),
   tenantId: Annotation<string>({ reducer: keepFromServer, default: () => '' }),
   remainingSteps: Annotation<number>({ reducer: (a, b) => b, default: () => 8 })
-});
+})
 // tenantId 只能由应用注入，reducer 不接受模型写入
 ```
 

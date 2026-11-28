@@ -5,10 +5,11 @@
 // 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
 
 function assertReadOnly(sql: string) {
-  const ast = parse(sql);
-  if (ast.type !== 'select') throw new McpError('ONLY_SELECT');
-  if (ast.tables.some(t => !ALLOWED_TABLES.has(t.name))) throw new McpError('TABLE_FORBIDDEN');
-  if (!ast.where) throw new McpError('WHERE_REQUIRED');       // 防全表扫描
-  return sql;
+  const ast = parse(sql)
+  if (ast.type !== 'select') throw new McpError('ONLY_SELECT')
+  if (ast.tables.some(t => !ALLOWED_TABLES.has(t.name)))
+    throw new McpError('TABLE_FORBIDDEN')
+  if (!ast.where) throw new McpError('WHERE_REQUIRED') // 防全表扫描
+  return sql
 }
-const rows = await db.query(assertReadOnly(args.sql), { maxRows: 200, timeoutMs: 3000 });
+const rows = await db.query(assertReadOnly(args.sql), { maxRows: 200, timeoutMs: 3000 })

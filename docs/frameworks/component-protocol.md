@@ -36,11 +36,14 @@ description: 能解释 Runnable 接口为什么让组件可以任意组合
 **统一约定下的三个组件**
 
 ```js
-const prompt = { invoke: ({ question }) => [
-  { role: 'system', content: '只依据资料回答' },
-  { role: 'user', content: question } ] }
-const model = { invoke: async (messages) => llm(messages) }
-const parser = { invoke: (msg) => String(msg.content ?? '').trim() }
+const prompt = {
+  invoke: ({ question }) => [
+    { role: 'system', content: '只依据资料回答' },
+    { role: 'user', content: question }
+  ]
+}
+const model = { invoke: async messages => llm(messages) }
+const parser = { invoke: msg => String(msg.content ?? '').trim() }
 // 三者都能被同一套 pipe / withFallback / batch 包装
 ```
 
@@ -55,11 +58,11 @@ const parser = { invoke: (msg) => String(msg.content ?? '').trim() }
 **同一接口，三种用法**
 
 ```ts
-const chain = prompt.pipe(model).pipe(parser);
-await chain.invoke({ question: '什么是 Agent？' });
-await chain.batch([{ question: 'A' }, { question: 'B' }], { maxConcurrency: 2 });
+const chain = prompt.pipe(model).pipe(parser)
+await chain.invoke({ question: '什么是 Agent？' })
+await chain.batch([{ question: 'A' }, { question: 'B' }], { maxConcurrency: 2 })
 for await (const chunk of await chain.stream({ question: '解释 MCP' })) {
-  process.stdout.write(String(chunk));
+  process.stdout.write(String(chunk))
 }
 ```
 

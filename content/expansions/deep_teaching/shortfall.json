@@ -13,7 +13,7 @@
           "code": {
             "title": "完成判据的三条断言",
             "lang": "js",
-            "body": "async function doneWhen(node, artifact) {\n  const checks = [\n    artifact.exists && artifact.size > 0,\n    schemaValidate(artifact, node.output_schema).ok,\n    everyNumberRecomputable(artifact, node.input_refs)\n  ]\n  if (checks.every(Boolean)) return { done: true }\n  return { done: false, code: checks.indexOf(false) === 0 ? 'NO_ARTIFACT'\n    : checks.indexOf(false) === 1 ? 'SCHEMA_INVALID' : 'ARTIFACT_INVALID' }\n}",
+            "body": "async function doneWhen(node, artifact) {\n  const checks = [\n    artifact.exists && artifact.size > 0,\n    schemaValidate(artifact, node.output_schema).ok,\n    everyNumberRecomputable(artifact, node.input_refs)\n  ]\n  if (checks.every(Boolean)) return { done: true }\n  return {\n    done: false,\n    code:\n      checks.indexOf(false) === 0\n        ? 'NO_ARTIFACT'\n        : checks.indexOf(false) === 1\n          ? 'SCHEMA_INVALID'\n          : 'ARTIFACT_INVALID'\n  }\n}",
             "note": "返回具体 code，第 047 讲的恢复策略表才能按类型选动作。"
           }
         }
@@ -67,7 +67,7 @@
           "code": {
             "title": "隔离断言：跨域查询必须为空",
             "lang": "js",
-            "body": "const ns = `user:${userId}:${domain}:prefs`\nconst own = await store.query({ namespace: ns, includeExpired: false })\nconst cross = await store.query({ namespace: `user:${userId}:bizB:prefs` })\nconsole.assert(cross.every(r => !r.key.startsWith('notify_')), '命名空间串数据')",
+            "body": "const ns = `user:${userId}:${domain}:prefs`\nconst own = await store.query({ namespace: ns, includeExpired: false })\nconst cross = await store.query({ namespace: `user:${userId}:bizB:prefs` })\nconsole.assert(\n  cross.every(r => !r.key.startsWith('notify_')),\n  '命名空间串数据'\n)",
             "note": "把这条断言加进导入脚本，每次新增业务域都会自动验证隔离。"
           }
         }
@@ -85,7 +85,7 @@
           "code": {
             "title": "带并发上限的批量调用",
             "lang": "js",
-            "body": "const results = await chain.batch(inputs, { maxConcurrency: 5, returnExceptions: true })\nconst failed = results.filter(r => r instanceof Error)\ntrace.emit({ type: 'batch', total: results.length, failed: failed.length })\nif (failed.length) return { partial: true, succeeded: results.filter(r => !(r instanceof Error)) }",
+            "body": "const results = await chain.batch(inputs, { maxConcurrency: 5, returnExceptions: true })\nconst failed = results.filter(r => r instanceof Error)\ntrace.emit({ type: 'batch', total: results.length, failed: failed.length })\nif (failed.length)\n  return { partial: true, succeeded: results.filter(r => !(r instanceof Error)) }",
             "note": "returnExceptions 让单条失败不拖垮整批，与第 020 讲的部分失败处理一致。"
           }
         }
@@ -121,7 +121,7 @@
           "code": {
             "title": "计量一致性断言",
             "lang": "js",
-            "body": "const observed = trace.events\n  .filter(e => e.type === 'model.call').reduce((n, e) => n + e.tokens, 0)\nconst bill = costBill(steps)\nconsole.assert(observed === bill.modelTokens,\n  `埋点漏记 ${bill.modelTokens - observed} tokens`)",
+            "body": "const observed = trace.events\n  .filter(e => e.type === 'model.call')\n  .reduce((n, e) => n + e.tokens, 0)\nconst bill = costBill(steps)\nconsole.assert(\n  observed === bill.modelTokens,\n  `埋点漏记 ${bill.modelTokens - observed} tokens`\n)",
             "note": "失败分支也要 emit model.call，否则重试调用会成为账单黑洞。"
           }
         }
@@ -139,7 +139,7 @@
           "code": {
             "title": "状态图跑完后的历史完整性断言",
             "lang": "js",
-            "body": "const final = await graph.invoke(initial, { configurable: { thread_id } })\nconst appended = trace.events.filter(e => e.type === 'node.append').length\nconsole.assert(final.messages.length === initial.messages.length + appended,\n  'Reducer 可能把 messages 覆盖掉了')\nconsole.assert(final.messages.at(-1).role === 'assistant')",
+            "body": "const final = await graph.invoke(initial, { configurable: { thread_id } })\nconst appended = trace.events.filter(e => e.type === 'node.append').length\nconsole.assert(\n  final.messages.length === initial.messages.length + appended,\n  'Reducer 可能把 messages 覆盖掉了'\n)\nconsole.assert(final.messages.at(-1).role === 'assistant')",
             "note": "第二个断言确认最后一条是模型输出，而不是被某个工具节点覆盖。"
           }
         }
@@ -157,7 +157,7 @@
           "code": {
             "title": "收件校验只回字段名，不回主观评价",
             "lang": "js",
-            "body": "const r = schemaValidate(reply, contract.output_schema)\nif (!r.ok) return fail('STRUCTURED_ERROR',\n  `缺失或类型不符：${r.missing.join(', ')}`, true)\n// 回注给子 Agent，配额 1 次；第 2 次仍不合格则转人工",
+            "body": "const r = schemaValidate(reply, contract.output_schema)\nif (!r.ok)\n  return fail('STRUCTURED_ERROR', `缺失或类型不符：${r.missing.join(', ')}`, true)\n// 回注给子 Agent，配额 1 次；第 2 次仍不合格则转人工",
             "note": "message 里列字段名而不是「写得不清楚」，模型才能定向修复。"
           }
         }
@@ -211,7 +211,7 @@
           "code": {
             "title": "出图前的第三条断言：口径一致",
             "lang": "js",
-            "body": "const modes = new Set(metric.inputs.map(i => i.tax_mode))\nif (modes.size > 1) return { ok: false, code: 'UNIT_OR_BASIS_CONFLICT',\n  detail: [...modes].join(' vs ') }\n// 通过后才允许渲染图表；否则显示「数据校验未通过」",
+            "body": "const modes = new Set(metric.inputs.map(i => i.tax_mode))\nif (modes.size > 1)\n  return { ok: false, code: 'UNIT_OR_BASIS_CONFLICT', detail: [...modes].join(' vs ') }\n// 通过后才允许渲染图表；否则显示「数据校验未通过」",
             "note": "把 code 写进 Trace：这类错误不会体现在分数上，只能靠结构断言拦。"
           }
         }

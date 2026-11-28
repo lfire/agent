@@ -43,7 +43,7 @@
           "code": {
             "title": "四层各自的键与生命周期",
             "lang": "js",
-            "body": "const layers = {\n  state:    { key: 'run_id',        ttl: '任务结束归档',  writableBy: 'runtime' },\n  messages: { key: 'thread_id',     ttl: '会话或摘要后',  writableBy: 'runtime' },\n  store:    { key: 'user_id:ns',    ttl: '带过期时间',    writableBy: 'approved_only' },\n  workspace:{ key: 'artifact_path', ttl: '按产物版本',    writableBy: 'tools' }\n}",
+            "body": "const layers = {\n  state: { key: 'run_id', ttl: '任务结束归档', writableBy: 'runtime' },\n  messages: { key: 'thread_id', ttl: '会话或摘要后', writableBy: 'runtime' },\n  store: { key: 'user_id:ns', ttl: '带过期时间', writableBy: 'approved_only' },\n  workspace: { key: 'artifact_path', ttl: '按产物版本', writableBy: 'tools' }\n}",
             "note": "writableBy 是设计重点：长期记忆的写入必须经过审核，见第 053 讲。"
           },
           "_eid": "deep-049-c1"
@@ -220,7 +220,7 @@
           "kind": "code",
           "title": "四层状态的类型边界",
           "lang": "ts",
-          "code": "type AgentState = { messages: Msg[]; plan: Task[]; budget: Budget; step: number };\ntype ShortTerm = { thread_id: string; history: Msg[] };\ntype LongTerm = {\n  ns: string[]; key: string; value: unknown;\n  source: string; expires_at: number | null\n};\ntype WorkspaceFile = { uri: string; version: number; status: 'draft' | 'approved' | 'stale' };",
+          "code": "type AgentState = { messages: Msg[]; plan: Task[]; budget: Budget; step: number }\ntype ShortTerm = { thread_id: string; history: Msg[] }\ntype LongTerm = {\n  ns: string[]\n  key: string\n  value: unknown\n  source: string\n  expires_at: number | null\n}\ntype WorkspaceFile = {\n  uri: string\n  version: number\n  status: 'draft' | 'approved' | 'stale'\n}",
           "note": "把四类状态写成不同类型，能避免「什么都往 messages 里塞」。"
         },
         {
@@ -286,7 +286,7 @@
           "code": {
             "title": "恢复前先确认副作用状态",
             "lang": "js",
-            "body": "const cp = await store.latestCheckpoint(threadId)\nconst pending = cp.state.pendingWrites || []\nfor (const w of pending) {\n  const applied = await ledger.exists(w.idempotencyKey)\n  if (applied) markDone(w)          // 已生效，不再执行\n}\nreturn runtime.resume(cp.messages, cp.step + 1)",
+            "body": "const cp = await store.latestCheckpoint(threadId)\nconst pending = cp.state.pendingWrites || []\nfor (const w of pending) {\n  const applied = await ledger.exists(w.idempotencyKey)\n  if (applied) markDone(w) // 已生效，不再执行\n}\nreturn runtime.resume(cp.messages, cp.step + 1)",
             "note": "「先查再续」是断点恢复里最容易被跳过、代价又最高的一步。"
           },
           "_eid": "deep-050-c1"
@@ -310,7 +310,7 @@
           "kind": "code",
           "title": "最小 Checkpointer 接口",
           "lang": "ts",
-          "code": "interface Checkpointer {\n  put(thread: string, ns: string, ckpt: string, state: State): Promise<void>;\n  getTuple(thread: string, ns: string): Promise<{ ckpt: string; state: State } | null>;\n  list(thread: string): Promise<CheckpointMeta[]>;   // 支持回溯到某个版本\n}\n\nasync function resume(thread: string) {\n  const snap = await store.getTuple(thread, 'main');\n  return snap ? runtime.continueFrom(snap.state) : runtime.start();\n}",
+          "code": "interface Checkpointer {\n  put(thread: string, ns: string, ckpt: string, state: State): Promise<void>\n  getTuple(thread: string, ns: string): Promise<{ ckpt: string; state: State } | null>\n  list(thread: string): Promise<CheckpointMeta[]> // 支持回溯到某个版本\n}\n\nasync function resume(thread: string) {\n  const snap = await store.getTuple(thread, 'main')\n  return snap ? runtime.continueFrom(snap.state) : runtime.start()\n}",
           "note": "put / get_tuple 是文件、Redis、Postgres 实现都要满足的最小契约。"
         },
         {
@@ -434,7 +434,7 @@
           "code": {
             "title": "以「轮」为原子单位压缩",
             "lang": "js",
-            "body": "const turns = groupByTurn(messages)      // assistant + 它的 tool 结果\nconst system = messages.filter(m => m.role === 'system')\nwhile (tokens(system) + tokens(turns) > LIMIT) {\n  const oldest = turns.shift()\n  turns[0].summary = summarize(oldest)  // 保留一轮摘要，不切断配对\n}\nreturn [...system, ...flatten(turns)]",
+            "body": "const turns = groupByTurn(messages) // assistant + 它的 tool 结果\nconst system = messages.filter(m => m.role === 'system')\nwhile (tokens(system) + tokens(turns) > LIMIT) {\n  const oldest = turns.shift()\n  turns[0].summary = summarize(oldest) // 保留一轮摘要，不切断配对\n}\nreturn [...system, ...flatten(turns)]",
             "note": "第 007 讲说过 assistant 带 tool_calls 时 content 为 null；摘要时别把它改成空串。"
           },
           "_eid": "deep-051-c0"
@@ -452,7 +452,7 @@
           "kind": "code",
           "title": "保持配对的消息裁剪",
           "lang": "ts",
-          "code": "function trim(messages: Msg[], keepLast = 6) {\n  const head = messages.filter(m => m.role === 'system');\n  const tail = messages.slice(-keepLast * 2);\n  const middle = messages.slice(head.length, messages.length - tail.length);\n  const protectedIds = new Set(tail.filter(m => m.role === 'tool').map(m => m.tool_call_id));\n  const kept = middle.filter(m => m.role !== 'tool' || protectedIds.has(m.tool_call_id));\n  return [...head, summaryMessage(kept), ...tail];\n}",
+          "code": "function trim(messages: Msg[], keepLast = 6) {\n  const head = messages.filter(m => m.role === 'system')\n  const tail = messages.slice(-keepLast * 2)\n  const middle = messages.slice(head.length, messages.length - tail.length)\n  const protectedIds = new Set(\n    tail.filter(m => m.role === 'tool').map(m => m.tool_call_id)\n  )\n  const kept = middle.filter(m => m.role !== 'tool' || protectedIds.has(m.tool_call_id))\n  return [...head, summaryMessage(kept), ...tail]\n}",
           "note": "摘要里必须保留「哪些约束仍然生效」，否则模型会开始无视最初的边界。"
         },
         {
@@ -557,7 +557,7 @@
           "code": {
             "title": "写入前补齐来源与过期",
             "lang": "js",
-            "body": "await store.put({\n  namespace: `user:${userId}:prefs`, key: 'language', value: 'zh-CN',\n  source: 'user_settings', source_run_id: runId,\n  confidence: 1.0, created_at: Date.now(),\n  expires_at: Date.now() + 180 * 86400_000, reviewed_by: 'user'\n})",
+            "body": "await store.put({\n  namespace: `user:${userId}:prefs`,\n  key: 'language',\n  value: 'zh-CN',\n  source: 'user_settings',\n  source_run_id: runId,\n  confidence: 1.0,\n  created_at: Date.now(),\n  expires_at: Date.now() + 180 * 86400_000,\n  reviewed_by: 'user'\n})",
             "note": "模型只能产生「候选」，落库要经过审核队列——见下一讲。"
           },
           "_eid": "deep-052-c1"
@@ -572,7 +572,7 @@
           "code": {
             "title": "隔离断言：跨域查询必须为空",
             "lang": "js",
-            "body": "const ns = `user:${userId}:${domain}:prefs`\nconst own = await store.query({ namespace: ns, includeExpired: false })\nconst cross = await store.query({ namespace: `user:${userId}:bizB:prefs` })\nconsole.assert(cross.every(r => !r.key.startsWith('notify_')), '命名空间串数据')",
+            "body": "const ns = `user:${userId}:${domain}:prefs`\nconst own = await store.query({ namespace: ns, includeExpired: false })\nconst cross = await store.query({ namespace: `user:${userId}:bizB:prefs` })\nconsole.assert(\n  cross.every(r => !r.key.startsWith('notify_')),\n  '命名空间串数据'\n)",
             "note": "把这条断言加进导入脚本，每次新增业务域都会自动验证隔离。"
           },
           "_eid": "deep-052-c2"
@@ -581,7 +581,7 @@
           "kind": "code",
           "title": "一条记忆的结构",
           "lang": "ts",
-          "code": "await store.put(['tenant', tenantId, 'user', userId], 'profile.timezone', {\n  value: 'Asia/Shanghai',\n  source: { run_id, step: 3, kind: 'user_stated' },\n  confidence: 0.95,\n  created_at: Date.now(), expires_at: null,\n  acl: ['assistant.read']\n});",
+          "code": "await store.put(['tenant', tenantId, 'user', userId], 'profile.timezone', {\n  value: 'Asia/Shanghai',\n  source: { run_id, step: 3, kind: 'user_stated' },\n  confidence: 0.95,\n  created_at: Date.now(),\n  expires_at: null,\n  acl: ['assistant.read']\n})",
           "note": "权限类事实（如「已授权免审」）不允许由模型写入，必须来自可信系统。"
         },
         {
@@ -816,7 +816,7 @@
           "kind": "code",
           "title": "写入前的三道闸",
           "lang": "ts",
-          "code": "async function proposeMemory(candidate, ctx) {\n  if (!ALLOWED_KINDS.has(candidate.kind)) return reject('kind');\n  if (await store.similarExists(candidate)) return dedupe(candidate);\n  if (candidate.confidence < 0.8) return queueForReview(candidate);\n  return store.put(ctx.namespace, candidate.key, withSource(candidate, ctx.run_id));\n}",
+          "code": "async function proposeMemory(candidate, ctx) {\n  if (!ALLOWED_KINDS.has(candidate.kind)) return reject('kind')\n  if (await store.similarExists(candidate)) return dedupe(candidate)\n  if (candidate.confidence < 0.8) return queueForReview(candidate)\n  return store.put(ctx.namespace, candidate.key, withSource(candidate, ctx.run_id))\n}",
           "note": "宁可少记，不要错记；删除与修正的成本远高于多问一句。"
         },
         {
@@ -870,7 +870,7 @@
           "code": {
             "title": "带来源优先级的冲突合并",
             "lang": "js",
-            "body": "const RANK = { user_settings: 3, human_review: 2, model_proposed: 1 }\nfunction merge(rows) {\n  const s = [...rows].sort((a, b) =>\n    RANK[b.source] - RANK[a.source] || b.created_at - a.created_at)\n  if (RANK[s[0].source] === RANK[s[1]?.source] && s[0].value !== s[1]?.value)\n    return { status: 'conflicted', askUser: true }\n  return { status: 'resolved', value: s[0].value, supersedes: s.slice(1).map(r => r.id) }\n}",
+            "body": "const RANK = { user_settings: 3, human_review: 2, model_proposed: 1 }\nfunction merge(rows) {\n  const s = [...rows].sort(\n    (a, b) => RANK[b.source] - RANK[a.source] || b.created_at - a.created_at\n  )\n  if (RANK[s[0].source] === RANK[s[1]?.source] && s[0].value !== s[1]?.value)\n    return { status: 'conflicted', askUser: true }\n  return {\n    status: 'resolved',\n    value: s[0].value,\n    supersedes: s.slice(1).map(r => r.id)\n  }\n}",
             "note": "supersedes 保留旧值 id，是为了让历史答案仍可解释当时依据的是哪条记忆。"
           },
           "_eid": "deep-054-c0"
@@ -888,7 +888,7 @@
           "kind": "code",
           "title": "冲突合并",
           "lang": "ts",
-          "code": "const old = await store.get(ns, 'profile.channel');\nif (old && old.value !== candidate.value) {\n  await store.markSuperseded(old.id, candidate.id);\n  await audit.append({ type: 'memory.conflict', old: old.id, next: candidate.id, reason: 'user_stated_later' });\n}\nawait store.put(ns, 'profile.channel', candidate);",
+          "code": "const old = await store.get(ns, 'profile.channel')\nif (old && old.value !== candidate.value) {\n  await store.markSuperseded(old.id, candidate.id)\n  await audit.append({\n    type: 'memory.conflict',\n    old: old.id,\n    next: candidate.id,\n    reason: 'user_stated_later'\n  })\n}\nawait store.put(ns, 'profile.channel', candidate)",
           "note": "冲突要留痕，这是合规场景里最常被追问的一条。"
         },
         {
@@ -1008,7 +1008,7 @@
           "code": {
             "title": "按命名空间硬过滤后再排序注入",
             "lang": "js",
-            "body": "const hits = await store.query({\n  namespace: `user:${userId}:${task.domain}:*`,   // 先限定域\n  minConfidence: 0.8, includeExpired: false, limit: 3\n})\nconst block = hits.map(h => `- ${h.key}: ${h.value}`).join('\\n')\nmessages.splice(1, 0, { role: 'system', content: `已确认的用户信息：\\n${block}` })",
+            "body": "const hits = await store.query({\n  namespace: `user:${userId}:${task.domain}:*`, // 先限定域\n  minConfidence: 0.8,\n  includeExpired: false,\n  limit: 3\n})\nconst block = hits.map(h => `- ${h.key}: ${h.value}`).join('\\n')\nmessages.splice(1, 0, { role: 'system', content: `已确认的用户信息：\\n${block}` })",
             "note": "插在 system 之后、user 之前；结尾再放一次硬约束，避免长上下文稀释。"
           },
           "_eid": "deep-055-c0"
@@ -1136,7 +1136,7 @@
           "kind": "code",
           "title": "让检索成为工具",
           "lang": "ts",
-          "code": "const tools = [\n  { name: 'retrieve', schema: { query: string, scope: enum(['policy','manual','ticket']), topK: number }, exec: searchIndex },\n  { name: 'evidence_check', schema: { claim: string, chunk_ids: string[] }, exec: verifySupport }\n];\n// 完成判据：每个结论都有支持片段，且没有未解决的冲突\nconst done = state => state.claims.every(c => c.supported) && !state.conflicts.length;",
+          "code": "const tools = [\n  {\n    name: 'retrieve',\n    schema: {\n      query: string,\n      scope: enum(['policy', 'manual', 'ticket']),\n      topK: number\n    },\n    exec: searchIndex\n  },\n  {\n    name: 'evidence_check',\n    schema: { claim: string, chunk_ids: string[] },\n    exec: verifySupport\n  }\n]\n// 完成判据：每个结论都有支持片段，且没有未解决的冲突\nconst done = state => state.claims.every(c => c.supported) && !state.conflicts.length",
           "note": "把「够不够」写成程序判据，检索循环才不会变成无限补查。"
         },
         {
@@ -1162,7 +1162,7 @@
           "code": {
             "title": "把检索注册成可循环调用的工具",
             "lang": "js",
-            "body": "register('retrieve', {\n  schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },\n  run: async (a) => ({ query: a.query })\n})\n// Runtime 循环里：证据不足 → 再提一次 retrieve → 回注 → 再判断",
+            "body": "register('retrieve', {\n  schema: {\n    type: 'object',\n    properties: { query: { type: 'string' } },\n    required: ['query']\n  },\n  run: async a => ({ query: a.query })\n})\n// Runtime 循环里：证据不足 → 再提一次 retrieve → 回注 → 再判断",
             "note": "第 038 讲的 Query Rewrite、第 039 讲的拒答，都可以在这个循环里按需触发。"
           },
           "_eid": "deep-056-c0"

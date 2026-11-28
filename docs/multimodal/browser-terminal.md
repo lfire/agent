@@ -21,16 +21,19 @@ description: 能实现受控的浏览器与终端工具，并把网页内容压�
 
 ```ts
 function slim(html: string) {
-  const $ = load(html);
-  $('script, style, nav, footer, svg, [aria-hidden=true]').remove();
+  const $ = load(html)
+  $('script, style, nav, footer, svg, [aria-hidden=true]').remove()
   $('*').each((_, el) => {
-    const node = $(el);
-    if (node.css('display') === 'none') node.remove();
+    const node = $(el)
+    if (node.css('display') === 'none') node.remove()
     for (const a of Object.keys(el.attribs || {})) {
-      if (!['href', 'src', 'alt', 'title', 'colspan', 'rowspan'].includes(a)) $(el).removeAttr(a);
+      if (!['href', 'src', 'alt', 'title', 'colspan', 'rowspan'].includes(a))
+        $(el).removeAttr(a)
     }
-  });
-  return $.html().replace(/<!--[\s\S]*?-->/g, '').replace(/\n{3,}/g, '\n\n');
+  })
+  return $.html()
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/\n{3,}/g, '\n\n')
 }
 ```
 
@@ -64,8 +67,13 @@ $('script, style, noscript, nav, footer, aside').remove()
 const main = $('main, article').first() || $('body')
 const tables = main.find('table').map(toMarkdown)
 const text = main.text().replace(/\s+/g, ' ').trim()
-return { text, tables, removed_blocks: removed, checksum: sha256(text),
-  truncated: text.length > 12000 }
+return {
+  text,
+  tables,
+  removed_blocks: removed,
+  checksum: sha256(text),
+  truncated: text.length > 12000
+}
 ```
 
 > truncated 为 true 时必须显式告知模型「内容被截断」，否则它会把局部当整体。

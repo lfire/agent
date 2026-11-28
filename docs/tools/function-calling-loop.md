@@ -34,7 +34,8 @@ function assistantMessage(reply) {
   const m = { role: 'assistant', content: reply.content ?? null }
   if (reply.tool_calls?.length) {
     m.tool_calls = reply.tool_calls.map(c => ({
-      id: c.id, type: 'function',
+      id: c.id,
+      type: 'function',
       function: { name: c.name, arguments: JSON.stringify(c.args || {}) }
     }))
   }
@@ -56,17 +57,21 @@ function assistantMessage(reply) {
 
 ```ts
 async function run(userInput: string) {
-  const messages = [system(), { role: 'user', content: userInput }];
+  const messages = [system(), { role: 'user', content: userInput }]
   for (let step = 0; step < MAX_STEPS; step++) {
-    const reply = await llm(messages, { tools: TOOLS, temperature: 0 });
-    messages.push(reply);
-    if (!reply.tool_calls?.length) return reply.content;
+    const reply = await llm(messages, { tools: TOOLS, temperature: 0 })
+    messages.push(reply)
+    if (!reply.tool_calls?.length) return reply.content
     for (const call of reply.tool_calls) {
-      const result = await execute(call);        // 应用层校验 + 执行
-      messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result) });
+      const result = await execute(call) // 应用层校验 + 执行
+      messages.push({
+        role: 'tool',
+        tool_call_id: call.id,
+        content: JSON.stringify(result)
+      })
     }
   }
-  throw new Error('超过执行预算，强制终止');
+  throw new Error('超过执行预算，强制终止')
 }
 ```
 

@@ -38,7 +38,7 @@
           "code": {
             "title": "发送前的三道校验与结构化抽取",
             "lang": "js",
-            "body": "if (buf.length > 5 * 1024 * 1024) return fail('TOO_LARGE')\nif (!['image/png', 'image/jpeg'].includes(mime)) return fail('UNSUPPORTED_FORMAT')\nconst ocr = await extractFields(buf)   // { orderId, timestamp, errorCode }\nconst user = { role: 'user', content: [\n  { type: 'text', text: `已知字段：${JSON.stringify(ocr)}；请判断异常区域与原因` },\n  { type: 'image_url', image_url: { url: `data:${mime};base64,${b64}`, detail: 'high' } }\n]}",
+            "body": "if (buf.length > 5 * 1024 * 1024) return fail('TOO_LARGE')\nif (!['image/png', 'image/jpeg'].includes(mime)) return fail('UNSUPPORTED_FORMAT')\nconst ocr = await extractFields(buf) // { orderId, timestamp, errorCode }\nconst user = {\n  role: 'user',\n  content: [\n    { type: 'text', text: `已知字段：${JSON.stringify(ocr)}；请判断异常区域与原因` },\n    {\n      type: 'image_url',\n      image_url: { url: `data:${mime};base64,${b64}`, detail: 'high' }\n    }\n  ]\n}",
             "note": "校验失败时降级为「请重新上传」，而不是让模型基于缺失图片继续推理。"
           },
           "_eid": "deep-089-c0"
@@ -56,7 +56,7 @@
           "kind": "code",
           "title": "图片作为消息内容",
           "lang": "ts",
-          "code": "const messages = [{\n  role: 'user',\n  content: [\n    { type: 'text', text: '指出这张截图里的报错区域，并说明可能的含义。' },\n    { type: 'image_url', image_url: { url: `data:image/png;base64,${b64}`, detail: 'high' } }\n  ]\n}];\n// 精确字段交给 OCR + 规则，不让视觉模型直接给金额/单号",
+          "code": "const messages = [\n  {\n    role: 'user',\n    content: [\n      { type: 'text', text: '指出这张截图里的报错区域，并说明可能的含义。' },\n      {\n        type: 'image_url',\n        image_url: { url: `data:image/png;base64,${b64}`, detail: 'high' }\n      }\n    ]\n  }\n]\n// 精确字段交给 OCR + 规则，不让视觉模型直接给金额/单号",
           "note": "高清截图会切成较多视觉 Token，成本与预算要按图片尺寸估算。"
         },
         {
@@ -168,7 +168,7 @@
           "code": {
             "title": "带拒绝计数的结构化解析",
             "lang": "js",
-            "body": "const rows = [], rejects = []\nfor (const [i, r] of raw.entries()) {\n  const amount = Number(String(r.amount).replace(/,/g, ''))\n  if (!Number.isFinite(amount)) { rejects.push({ line: i + 2, reason: 'AMOUNT_NAN' }); continue }\n  rows.push({ ...r, amount })\n}\nif (rejects.length) report.warn({ parsed: rows.length, rejects: rejects.length, sample: rejects.slice(0, 3) })",
+            "body": "const rows = [],\n  rejects = []\nfor (const [i, r] of raw.entries()) {\n  const amount = Number(String(r.amount).replace(/,/g, ''))\n  if (!Number.isFinite(amount)) {\n    rejects.push({ line: i + 2, reason: 'AMOUNT_NAN' })\n    continue\n  }\n  rows.push({ ...r, amount })\n}\nif (rejects.length)\n  report.warn({\n    parsed: rows.length,\n    rejects: rejects.length,\n    sample: rejects.slice(0, 3)\n  })",
             "note": "「静默跳过」是数据分析里最危险的行为；拒绝数必须进入产物契约。"
           },
           "_eid": "deep-090-c0"
@@ -186,7 +186,7 @@
           "kind": "code",
           "title": "最小质量检查",
           "lang": "python",
-          "code": "import pandas as pd\n\ndf = pd.read_excel(path)\nreport = {\n    'rows': len(df),\n    'columns': {c: {'dtype': str(df[c].dtype),\n                    'missing': round(df[c].isna().mean(), 3),\n                    'unique': int(df[c].nunique())} for c in df.columns},\n    'duplicate_rows': int(df.duplicated().sum()),\n    'date_range': [str(df['date'].min()), str(df['date'].max())] if 'date' in df else None\n}\n# 报告给模型；实际计算仍在 pandas / SQL 里完成",
+          "code": "import pandas as pd\n\ndf = pd.read_excel(path)\nreport = {\n    'rows': len(df),\n    'columns': {\n        c: {\n            'dtype': str(df[c].dtype),\n            'missing': round(df[c].isna().mean(), 3),\n            'unique': int(df[c].nunique())\n        } for c in df.columns\n    },\n    'duplicate_rows': int(df.duplicated().sum()),\n    'date_range': [\n        str(df['date'].min()),\n        str(df['date'].max())\n    ] if 'date' in df else None,\n}\n# 报告给模型；实际计算仍在 pandas / SQL 里完成",
           "note": "模型只负责决定算什么，不负责算。"
         },
         {
@@ -363,7 +363,7 @@
           "kind": "code",
           "title": "静态校验示例",
           "lang": "ts",
-          "code": "function guardSql(sql: string) {\n  const ast = parse(sql);\n  if (ast.type !== 'select') throw new SqlError('ONLY_SELECT');\n  if (ast.tables.some(t => !ALLOW_TABLES.has(t.name))) throw new SqlError('TABLE_FORBIDDEN');\n  if (ast.hasComment || ast.hasMultiStatement) throw new SqlError('SUSPICIOUS');\n  if (!ast.where && !ast.limit) throw new SqlError('UNBOUNDED');\n  return sql;\n}\nconst rows = await readonlyDb.query(guardSql(sql), { maxRows: 500, timeoutMs: 3000 });",
+          "code": "function guardSql(sql: string) {\n  const ast = parse(sql)\n  if (ast.type !== 'select') throw new SqlError('ONLY_SELECT')\n  if (ast.tables.some(t => !ALLOW_TABLES.has(t.name)))\n    throw new SqlError('TABLE_FORBIDDEN')\n  if (ast.hasComment || ast.hasMultiStatement) throw new SqlError('SUSPICIOUS')\n  if (!ast.where && !ast.limit) throw new SqlError('UNBOUNDED')\n  return sql\n}\nconst rows = await readonlyDb.query(guardSql(sql), { maxRows: 500, timeoutMs: 3000 })",
           "note": "还要配合数据库只读账号、行级权限与资源配额。"
         },
         {
@@ -486,7 +486,7 @@
           "code": {
             "title": "执行前后的最小护栏",
             "lang": "js",
-            "body": "const result = await sandbox.run(code, {\n  allowedModules: ['lodash', 'date-fns'], network: false, fs: 'readonly:workspace',\n  cpuMs: 2000, memMB: 256, maxOutputBytes: 1_000_000,\n  env: {}, timeoutMs: 3000\n})   // 容器在 finally 里销毁，绝不复用\nif (!schemaOk(result)) return fail('BAD_OUTPUT', '返回值不符合 output_schema')",
+            "body": "const result = await sandbox.run(code, {\n  allowedModules: ['lodash', 'date-fns'],\n  network: false,\n  fs: 'readonly:workspace',\n  cpuMs: 2000,\n  memMB: 256,\n  maxOutputBytes: 1_000_000,\n  env: {},\n  timeoutMs: 3000\n}) // 容器在 finally 里销毁，绝不复用\nif (!schemaOk(result)) return fail('BAD_OUTPUT', '返回值不符合 output_schema')",
             "note": "env: {} 是关键：密钥不进沙箱，避免第 100 讲的数据外泄样本得手。"
           },
           "_eid": "deep-092-c0"
@@ -568,7 +568,7 @@
           "kind": "code",
           "title": "执行请求的最小契约",
           "lang": "ts",
-          "code": "const sandbox = await create({\n  image: 'agent-runner:latest', network: 'none',\n  cpuMs: 2000, memoryMb: 256, timeoutMs: 5000,\n  writable: ['/workspace/out'], envWhitelist: ['LANG']\n});\nconst result = await sandbox.run(code, { maxOutputBytes: 64 * 1024 });\nawait sandbox.destroy();   // 每次执行后销毁，不复用被污染的容器",
+          "code": "const sandbox = await create({\n  image: 'agent-runner:latest',\n  network: 'none',\n  cpuMs: 2000,\n  memoryMb: 256,\n  timeoutMs: 5000,\n  writable: ['/workspace/out'],\n  envWhitelist: ['LANG']\n})\nconst result = await sandbox.run(code, { maxOutputBytes: 64 * 1024 })\nawait sandbox.destroy() // 每次执行后销毁，不复用被污染的容器",
           "note": "不挂载任何凭据；需要外部数据就通过受控工具传入，而不是给容器网络权限。"
         },
         {
@@ -694,7 +694,7 @@
           "code": {
             "title": "数字与依据绑定的产物结构",
             "lang": "json",
-            "body": "{ \"metric\": \"yoy_growth\", \"value\": 18.4, \"unit\": \"%\",\n  \"computed_by\": \"aggregate@1.2\",\n  \"source_ref\": \"workspace://r-7/yoy@v2.json#q4\",\n  \"inputs\": [\"sales@2026Q4.csv\", \"baseline@2025Q4.csv\"],\n  \"row_set\": [12, 13, 14, 15] }",
+            "body": "{\n  \"metric\": \"yoy_growth\",\n  \"value\": 18.4,\n  \"unit\": \"%\",\n  \"computed_by\": \"aggregate@1.2\",\n  \"source_ref\": \"workspace://r-7/yoy@v2.json#q4\",\n  \"inputs\": [\n    \"sales@2026Q4.csv\",\n    \"baseline@2025Q4.csv\"\n  ],\n  \"row_set\": [\n    12,\n    13,\n    14,\n    15\n  ]\n}",
             "note": "row_set 让「这个数字用了哪几行」可复算，是审计与复核的最小证据。"
           },
           "_eid": "deep-093-c0"
@@ -718,7 +718,7 @@
           "code": {
             "title": "出图前的第三条断言：口径一致",
             "lang": "js",
-            "body": "const modes = new Set(metric.inputs.map(i => i.tax_mode))\nif (modes.size > 1) return { ok: false, code: 'UNIT_OR_BASIS_CONFLICT',\n  detail: [...modes].join(' vs ') }\n// 通过后才允许渲染图表；否则显示「数据校验未通过」",
+            "body": "const modes = new Set(metric.inputs.map(i => i.tax_mode))\nif (modes.size > 1)\n  return { ok: false, code: 'UNIT_OR_BASIS_CONFLICT', detail: [...modes].join(' vs ') }\n// 通过后才允许渲染图表；否则显示「数据校验未通过」",
             "note": "把 code 写进 Trace：这类错误不会体现在分数上，只能靠结构断言拦。"
           },
           "_eid": "deep-093-c2"
@@ -727,7 +727,7 @@
           "kind": "code",
           "title": "指标记录结构",
           "lang": "ts",
-          "code": "const metric = {\n  id: 'm_refund_rate_2026Q2',\n  definition: '退款订单数 / 有效订单数，按支付时间归期',\n  sql: [\n    \"SELECT SUM(CASE WHEN status='refunded' THEN 1 ELSE 0 END)\",\n    \"  * 1.0 / COUNT(*) AS refund_rate\",\n    \"FROM orders WHERE paid_at >= '2026-04-01'\",\n    \"  AND paid_at < '2026-07-01'\"\n  ].join(' '),\n  executed_at: Date.now(), data_version: 'orders@v12',\n  value: 0.0372, unit: 'ratio',\n  evidence: ['chunk:policy#12', 'table:orders'],\n  chart: { type: 'line', x: 'month', y: 'refund_rate' }\n};",
+          "code": "const metric = {\n  id: 'm_refund_rate_2026Q2',\n  definition: '退款订单数 / 有效订单数，按支付时间归期',\n  sql: [\n    \"SELECT SUM(CASE WHEN status='refunded' THEN 1 ELSE 0 END)\",\n    '  * 1.0 / COUNT(*) AS refund_rate',\n    \"FROM orders WHERE paid_at >= '2026-04-01'\",\n    \"  AND paid_at < '2026-07-01'\"\n  ].join(' '),\n  executed_at: Date.now(),\n  data_version: 'orders@v12',\n  value: 0.0372,\n  unit: 'ratio',\n  evidence: ['chunk:policy#12', 'table:orders'],\n  chart: { type: 'line', x: 'month', y: 'refund_rate' }\n}",
           "note": "图表配置是数据，不是模型生成的一段绘图代码。"
         },
         {
@@ -834,7 +834,7 @@
           "code": {
             "title": "打断事件的状态处理",
             "lang": "js",
-            "body": "bus.on('BARGE_IN', ({ runId, atMs }) => {\n  tts.cancel(runId)                       // 立刻停播放\n  llm.abort(runId)                        // 丢弃在途生成\n  asr.markPartial(runId, { atMs })        // 已识别文本标为 partial\n  trace.emit({ type: 'INTERRUPTED', run_id: runId, at_ms: atMs })\n})",
+            "body": "bus.on('BARGE_IN', ({ runId, atMs }) => {\n  tts.cancel(runId) // 立刻停播放\n  llm.abort(runId) // 丢弃在途生成\n  asr.markPartial(runId, { atMs }) // 已识别文本标为 partial\n  trace.emit({ type: 'INTERRUPTED', run_id: runId, at_ms: atMs })\n})",
             "note": "cancel / abort / markPartial 三件事必须同时做，只停 TTS 会让后台继续烧 Token。"
           },
           "_eid": "deep-094-c0"
@@ -1025,7 +1025,7 @@
           "kind": "code",
           "title": "HTML 瘦身流水线",
           "lang": "ts",
-          "code": "function slim(html: string) {\n  const $ = load(html);\n  $('script, style, nav, footer, svg, [aria-hidden=true]').remove();\n  $('*').each((_, el) => {\n    const node = $(el);\n    if (node.css('display') === 'none') node.remove();\n    for (const a of Object.keys(el.attribs || {})) {\n      if (!['href', 'src', 'alt', 'title', 'colspan', 'rowspan'].includes(a)) $(el).removeAttr(a);\n    }\n  });\n  return $.html().replace(/<!--[\\s\\S]*?-->/g, '').replace(/\\n{3,}/g, '\\n\\n');\n}",
+          "code": "function slim(html: string) {\n  const $ = load(html)\n  $('script, style, nav, footer, svg, [aria-hidden=true]').remove()\n  $('*').each((_, el) => {\n    const node = $(el)\n    if (node.css('display') === 'none') node.remove()\n    for (const a of Object.keys(el.attribs || {})) {\n      if (!['href', 'src', 'alt', 'title', 'colspan', 'rowspan'].includes(a))\n        $(el).removeAttr(a)\n    }\n  })\n  return $.html()\n    .replace(/<!--[\\s\\S]*?-->/g, '')\n    .replace(/\\n{3,}/g, '\\n\\n')\n}",
           "note": "瘦身常能把 DOM 文本压到原来的 1/5，直接决定上下文预算是否够用。"
         },
         {
@@ -1052,7 +1052,7 @@
           "code": {
             "title": "结构化瘦身，而不是粗暴截断",
             "lang": "js",
-            "body": "const $ = parse(html)\n$('script, style, noscript, nav, footer, aside').remove()\nconst main = $('main, article').first() || $('body')\nconst tables = main.find('table').map(toMarkdown)\nconst text = main.text().replace(/\\s+/g, ' ').trim()\nreturn { text, tables, removed_blocks: removed, checksum: sha256(text), truncated: text.length > 12000 }",
+            "body": "const $ = parse(html)\n$('script, style, noscript, nav, footer, aside').remove()\nconst main = $('main, article').first() || $('body')\nconst tables = main.find('table').map(toMarkdown)\nconst text = main.text().replace(/\\s+/g, ' ').trim()\nreturn {\n  text,\n  tables,\n  removed_blocks: removed,\n  checksum: sha256(text),\n  truncated: text.length > 12000\n}",
             "note": "truncated 为 true 时必须显式告知模型「内容被截断」，否则它会把局部当整体。"
           },
           "_eid": "deep-095-c0"

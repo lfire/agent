@@ -4,13 +4,14 @@
 //   零密钥起步：node examples/starter/run.mjs --stub
 // 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
 
-type Task = { kind: 'classify' | 'extract' | 'plan' | 'vision'; tokens: number };
+type Task = { kind: 'classify' | 'extract' | 'plan' | 'vision'; tokens: number }
 
 function route(t: Task) {
-  if (t.kind === 'vision') return { model: 'vl-max', maxTokens: 2048 };
-  if (t.kind === 'plan' || t.tokens > 12000) return { model: 'reasoner', maxTokens: 4096 };
-  if (t.kind === 'classify') return { model: 'mini', maxTokens: 256 };
-  return { model: 'general', maxTokens: 1024 };
+  if (t.kind === 'vision') return { model: 'vl-max', maxTokens: 2048 }
+  if (t.kind === 'plan' || t.tokens > 12000)
+    return { model: 'reasoner', maxTokens: 4096 }
+  if (t.kind === 'classify') return { model: 'mini', maxTokens: 256 }
+  return { model: 'general', maxTokens: 1024 }
 }
 
 // 关键：路由决策本身要进 Trace，否则线上退化无从归因
