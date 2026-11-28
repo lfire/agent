@@ -51,13 +51,13 @@ register('refund', {
 })
 ```
 
-> scope 决定谁能看见、谁能调用；第 030 讲会验证「清单过滤」与「执行时复验」缺一不可。
+> scope 决定谁能看见、谁能调用；[第 030 讲](/mcp/authorization)会验证「清单过滤」与「执行时复验」缺一不可。
 
 ## 审查清单怎么用在自己的项目上
 
 拿现有工具清单，逐条问六句：这个名字能否让没读过代码的人猜对用途？每个参数是否有类型、是否有 required、是否关掉了 `additionalProperties`？这个工具有没有写副作用，有的话幂等键在哪？错误是否返回结构化 code 与 retryable？scope 是否按最小权限设置？description 里有没有混入重试、循环、审批这类本该由 Runtime 管的事？
 
-六问都过之后再做一次实证：把清单交给模型，用 20 条边界请求（缺参、多字段、跨租户、超大输入）跑一遍，统计选错工具与参数错误的次数。这个数字就是第 097 讲「工具选择」「工具参数」两维评分的来源。只做静态审查不做回放，很容易漏掉「两个工具 description 太像导致混淆」这类问题。
+六问都过之后再做一次实证：把清单交给模型，用 20 条边界请求（缺参、多字段、跨租户、超大输入）跑一遍，统计选错工具与参数错误的次数。这个数字就是[第 097 讲](/production/eval-layers)「工具选择」「工具参数」两维评分的来源。只做静态审查不做回放，很容易漏掉「两个工具 description 太像导致混淆」这类问题。
 
 <Compare title="两个典型重写" :panels='[{"label":"反模式","code":"name: do_everything\nargs: { input: string, mode?: string }\ndescription: 万能工具，什么都能做","note":"模型无法判断何时用、参数怎么填；权限也无法最小化"},{"label":"重写后","code":"name: query_order\nargs: { order_id: string, fields: enum[] }\ndescription: 按订单号查询，仅返回有权限的字段","note":"职责单一、schema 收窄、权限可审计"}]' note="一个工具一个职责，是所有后续治理（白名单、限流、评测）的前提。" />
 

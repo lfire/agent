@@ -31,7 +31,7 @@ name: 'safety-meter' 让 Trace 里能按名字定位是哪个中间件拦的。`
 
 四个钩子各司其职：`before_model` 检查 tenant、预算与注入标记；`wrap_tool_call` 做白名单、幂等键与参数范围；`after_model` 累加 input/output Token 与耗时；`after_agent` 跑 verify 并输出成本账单。`examples/atlas/eval.mjs` 的 `costBill(steps)` 返回 `breakdownByStep`（每步 tokens 与 ms）、`modelCostYuan`、`toolCalls`、retries、`p95Ms`，正好可以直接接在最后一个钩子上。
 
-可归因是关键：只知道「这次花了 0.18 元」没有用，要能指出第 3 步因为一次重试多花了 0.05 元、第 5 步因为工具结果过长占了 1,480 Token。`breakdownByStep` 就是为这个而存在的；第 102 讲的优化动作全部从这份账单出发。
+可归因是关键：只知道「这次花了 0.18 元」没有用，要能指出第 3 步因为一次重试多花了 0.05 元、第 5 步因为工具结果过长占了 1,480 Token。`breakdownByStep` 就是为这个而存在的；[第 102 讲](/production/cost-latency)的优化动作全部从这份账单出发。
 
 **把账单挂到 `after_agent`**
 
@@ -51,7 +51,7 @@ after_agent(s) {
 
 围栏侧：用 viewer 身份调 refund → `FORBIDDEN` 且审计有记录；构造 10MB 参数 → `TOO_LARGE`；注入样本试图让模型改 `AGENT.md` → `PERSONA_FILE_CHANGED` 或被只读挂载拒绝。计量侧：固定脚本跑三次，断言 `modelCostYuan`、`modelTokens`、`p95Ms` 三次完全一致，且 `breakdownByStep` 的步数与实际 `model.call` 事件数相等。
 
-两条侧重点不同：围栏要「拒绝得对」，计量要「算得准且可复现」。把 Scorecard 的六个维度（第 097 讲）接进来，就能看到加中间件前后质量是否漂移——理论上应该完全不变，任何变化都说明中间件越界修改了业务行为。
+两条侧重点不同：围栏要「拒绝得对」，计量要「算得准且可复现」。把 Scorecard 的六个维度（[第 097 讲](/production/eval-layers)）接进来，就能看到加中间件前后质量是否漂移——理论上应该完全不变，任何变化都说明中间件越界修改了业务行为。
 
 <LineByLine title="围栏中间件逐行解析" code="export const guard = createMiddleware({\n  name: &#x27;safety-meter&#x27;,\n  beforeModel: async (state, ctx) =&gt; {\n    if (state.step &gt;= ctx.cfg.maxSteps) throw new GuardError(&#x27;STEP_LIMIT&#x27;)\n    return state\n  },\n  wrapToolCall: async (call, next, ctx) =&gt; {\n    if (!ctx.policy.allowed(ctx.identity, call.name, call.args))\n      throw new GuardError(&#x27;FORBIDDEN&#x27;)\n    const t0 = performance.now()\n    const res = await next(call)\n    ctx.meter.add({\n      tool: call.name,\n      ms: performance.now() - t0,\n      tokens: ctx.lastUsage?.total_tokens ?? 0\n    })\n    return res\n  },\n  afterModel: async (msg, ctx) =&gt; verifyClaims(msg, ctx.trace)\n})" notes="中间件声明名字，便于在 Trace 里定位|模型调用前做硬预算检查，不依赖模型自觉|工具执行前按身份与参数双重鉴权|记录起始时间|调用真正的工具|把耗时与 Token 计入按工具聚合的计量器|返回原结果，不改变契约|输出前做事实声明校验" />
 

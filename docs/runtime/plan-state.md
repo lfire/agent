@@ -7,7 +7,7 @@ description: 能写出可判定的完成判据，并实现局部重规划而不�
 
 # 第 044 讲 · Plan State、完成判据与 Replanning
 
-> 「把报告写好」不是完成判据；「报告含 3 个指标、每个带 chunk_id 引用、通过校验器」才是。
+> 「把报告写好」不是完成判据；「报告含 3 个指标、每个带 `chunk_id` 引用、通过校验器」才是。
 
 ## 完成判据从形容词变成代码
 
@@ -27,7 +27,7 @@ Plan State 至少包含：任务清单与状态（pending/running/done/failed）
 
 坏判据：「报告已经写好」「模型说完成了」。好判据是三条同时成立：产物文件存在且非空、JSON Schema 校验通过、每个数字都能在 Trace 里找到对应计算步骤。atlas/`runtime.mjs` 收束时做的 verify 就是这个思路的最小版：若答案文本里出现「已退款 | 已发送」这类声称，而 Trace 里成功的 `tool.call` 数为 0，直接抛 `CLAIM_WITHOUT_EVIDENCE`。
 
-这条断言值得单独体会：它不检查答案「像不像对的」，而是检查**声称的动作有没有证据**。第 046 讲把它扩成对空结果、证据冲突、幻觉动作的系统校验；第 093 讲再扩成「报告里每个数字可追溯」。三者是同一条原则在不同层的展开。
+这条断言值得单独体会：它不检查答案「像不像对的」，而是检查**声称的动作有没有证据**。[第 046 讲](/runtime/result-verification)把它扩成对空结果、证据冲突、幻觉动作的系统校验；[第 093 讲](/multimodal/evidence-chart)再扩成「报告里每个数字可追溯」。三者是同一条原则在不同层的展开。
 
 **收束前的证据校验**
 
@@ -46,7 +46,7 @@ trace.emit({ step, type: 'verify.ok', reason: 'answer' })
 
 最小集合：每个节点的 status（pending/running/done/failed）、artifact 路径与版本、attempt 次数、`last_error`、以及一个全局 revision。缺 attempt，重试次数无法计入预算；缺 artifact 版本，局部重做后下游可能继续用旧产物；缺 revision，并发的两个执行器会互相覆盖状态。
 
-atlas/`runtime.mjs` 的 checkpoints 数组已经演示了最小形态：`checkpoints.push({ step, state: { done:false, messages: messages.length } })`。第 050 讲的 Checkpointer 会把它持久化到数据库、第 067 讲用它做服务重启后的断点恢复。先看懂这个内存版，再理解后面的持久化版会容易得多。
+atlas/`runtime.mjs` 的 checkpoints 数组已经演示了最小形态：`checkpoints.push({ step, state: { done:false, messages: messages.length } })`。[第 050 讲](/memory/checkpointer)的 Checkpointer 会把它持久化到数据库、[第 067 讲](/workflow/durable-execution)用它做服务重启后的断点恢复。先看懂这个内存版，再理解后面的持久化版会容易得多。
 
 ## 用三条断言把「完成」钉死在代码里
 
@@ -76,7 +76,7 @@ async function doneWhen(node, artifact) {
 }
 ```
 
-> 返回具体 code，第 047 讲的恢复策略表才能按类型选动作。
+> 返回具体 code，[第 047 讲](/runtime/failure-recovery)的恢复策略表才能按类型选动作。
 
 **可判定的完成判据**
 

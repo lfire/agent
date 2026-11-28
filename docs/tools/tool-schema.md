@@ -33,7 +33,7 @@ schema 也要随业务演进而版本化：加一个枚举值、放宽一个 pat
 
 跑 --stub --case=param-error：模型第一次提出 `echo({ text: 123 })`，`execute()` 检查 typeof `args.text` !== `'string'`，返回 { ok:false, error:`{ code:'INVALID_PARAM', message:'text 必须是字符串…', retryable:true }` }。这条错误同样以 tool 消息回注，模型第二轮提出 `echo({ text:'修正后的文本' })` 并成功。注意 retryable 是**应用判定**的：模型不能自己说「我重试一下」，否则重试次数就不可控了。
 
-同一个文件里还有 `TOO_LARGE`（文本超过 200 字）没有设 retryable，因为「截断」需要业务判断，盲目重试只会重复失败。第 022 讲把这套分类扩成表；第 030 讲进一步把身份与权限校验加进 `execute()`。核心原则不变：**工具声明是给模型看的请求，参数校验是给系统用的拒绝**，两者不能互相替代。
+同一个文件里还有 `TOO_LARGE`（文本超过 200 字）没有设 retryable，因为「截断」需要业务判断，盲目重试只会重复失败。[第 022 讲](/tools/tool-errors)把这套分类扩成表；[第 030 讲](/mcp/authorization)进一步把身份与权限校验加进 `execute()`。核心原则不变：**工具声明是给模型看的请求，参数校验是给系统用的拒绝**，两者不能互相替代。
 
 **结构化错误的最小形状**
 
@@ -54,7 +54,7 @@ if (args.text.length > 200) return fail('TOO_LARGE', '文本过长，请截断�
 
 <Callout type="tip" title="校验分两层" text="schema 校验解决「格式对不对」，业务校验解决「能不能做」。后者必须在服务端做，且失败信息要能被模型理解以便重试或换乘。" />
 
-<StepBox title="先写 name 与 description" :steps='[{"title":"先写 name 与 description","body":"用途、边界、权限前提三件事","tip":"不写不适用场景"},{"title":"再声明 parameters","body":"pattern 管格式、enum 管取值、required 管必填","tip":"additionalProperties 设 false"},{"title":"最后补服务端校验","body":"身份注入与作用域断言","tip":"schema 只管格式，权限在服务端"}]' />
+<StepBox title="先写 name 与 description" :steps='[{"title":"先写 name 与 description","body":"用途、边界、权限前提三件事","tip":"不写不适用场景"},{"title":"再声明 parameters","body":"pattern 管格式、enum 管取值、required 管必填","tip":"`additionalProperties` 设 false"},{"title":"最后补服务端校验","body":"身份注入与作用域断言","tip":"schema 只管格式，权限在服务端"}]' />
 
 **schema 每个字段对应的真实事故**
 

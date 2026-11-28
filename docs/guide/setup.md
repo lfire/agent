@@ -17,7 +17,7 @@ MCP SDK、a2a-js、VitePress 生态都以 Node 为主，本教程的 `examples/s
 
 MCP SDK：把工具做成标准服务的开发包；a2a-js：Agent 之间通信的 JS 实现；VitePress：本站用的静态站点生成器；Ollama：在本机跑模型的工具。它们都只是「后面会用到的工具」，现在不需要安装，也不需要理解原理。
 
-stub 指「固定脚本的假模型」：不联网、不花钱，每次返回事先写好的回复。教程里所有 --stub 示例都靠它跑通链路，让你没有 API Key 也能练完前几讲；第 098 讲会用它做确定性评测。
+stub 指「固定脚本的假模型」：不联网、不花钱，每次返回事先写好的回复。教程里所有 --stub 示例都靠它跑通链路，让你没有 API Key 也能练完前几讲；[第 098 讲](/production/judge)会用它做确定性评测。
 
 环境这一步还该确认一件事：本机时间与证书是否正常。很多模型接口的 401 其实是系统时间偏差导致签名过期，而 base64 图片上传失败可能是本地代理改了请求头。把「node -v」「python3 --version」「一次 --stub 运行」「一次真实接口运行」四步的输出存档，后面换机器时能直接对照，不必重新猜环境问题。
 
@@ -57,7 +57,7 @@ node examples/starter/run.mjs --stub --case=loop
 | `MODEL_NAME` | `cfg.model` | 填成厂商名而非模型名 | 400 model not found |
 | `MAX_STEPS` | `config.mjs` 固定为 8 | 调大到 50 想「让它多想想」 | 死循环成本失控 |
 
-<StepBox title="四步装好环境" :steps='[{"title":"1 · Node 18+ 与 pnpm","body":"node -v 确认版本；corepack enable && corepack prepare pnpm@latest --activate","tip":"Node 18 以下没有原生 fetch，会让流式示例报错"},{"title":"2 · Python / uv（可选，仅 090 讲）","body":"Python 与 uv 不是本课必需：全课只有 090 讲的一份 .py 片段会用到，且那一段只读、不依赖第三方包。想读它时再装 Python 3.11+ 即可，本阶段没有任何一步需要验证它们。","tip":"别为了「两套环境都装好」卡在这里，先跑通 node examples/starter/run.mjs --stub"},{"title":"3 · 模型密钥","body":"复制 examples/starter/.env.example 为 examples/starter/.env 并填写；不填也能用 --stub 学习","tip":"把 .env 加入 .gitignore，示例里只读 process.env"},{"title":"4 · 本地兜底","body":"ollama pull qwen2.5:7b；用 http://localhost:11434/v1 兼容接口","tip":"本地模型工具调用能力较弱，先用于跑通链路"}]' />
+<StepBox title="四步装好环境" :steps='[{"title":"1 · Node 18+ 与 pnpm","body":"node -v 确认版本；corepack enable && corepack prepare pnpm@latest --activate","tip":"Node 18 以下没有原生 fetch，会让流式示例报错"},{"title":"2 · Python / uv（可选，仅 090 讲）","body":"Python 与 uv 不是本课必需：全课只有 090 讲的一份 .py 片段会用到，且那一段只读、不依赖第三方包。想读它时再装 Python 3.11+ 即可，本阶段没有任何一步需要验证它们。","tip":"别为了「两套环境都装好」卡在这里，先跑通 node `examples/starter/run.mjs` --stub"},{"title":"3 · 模型密钥","body":"复制 examples/starter/.env.example 为 examples/starter/.env 并填写；不填也能用 --stub 学习","tip":"把 .env 加入 .gitignore，示例里只读 `process.env`"},{"title":"4 · 本地兜底","body":"ollama pull qwen2.5:7b；用 http://localhost:11434/v1 兼容接口","tip":"本地模型工具调用能力较弱，先用于跑通链路"}]' />
 
 **最小配置（不要提交真实密钥）**
 
@@ -79,7 +79,7 @@ node examples/starter/run.mjs --stub
 
 > 配置读取统一封装在 `examples/starter/config.mjs`；llm / tools / trace 都在同一工程里。完整可运行版本见[示例代码索引](/examples/)。
 
-<StepBox title="从零装好并验证（每一步都有预期输出）" :steps='[{"title":"1 · 确认 Node","body":"node --version，应输出 v18 或更高。低于 18 没有原生 fetch，流式示例会直接报错。","tip":"用 nvm 或 fnm 切版本，别改系统自带 Node"},{"title":"2 · Python / uv（可选）","body":"Python 与 uv 不是本课必需：全课只有 090 讲的一份 .py 片段会用到，且那一段只读、不依赖第三方包。想读它时再装 Python 3.11+ 即可，本阶段没有任何一步需要验证它们。","tip":"别为了「两套环境都装好」卡在这里，先跑通 node examples/starter/run.mjs --stub"},{"title":"3 · 配置密钥","body":"cp examples/starter/.env.example examples/starter/.env，按需填 OPENAI_API_KEY / OPENAI_BASE_URL / MODEL_NAME。","tip":"纯 KEY=VALUE，不要写 export；.env 已被 .gitignore 忽略"},{"title":"4 · 零密钥验证","body":"node examples/starter/run.mjs --stub，应打印工具调用、结果回注、最终答案与 Trace 摘要。","tip":"这一步不联网、不花钱，用来确认环境没装错"},{"title":"5 · 真实接口验证（可选）","body":"去掉 --stub 再跑；若报 401 先查 BASE_URL 末尾的 /v1 与组织头，若工具调用不生效先确认模型支持 tool_calls。","tip":"失败时按第 006 讲的常见坑逐条排查"}]' />
+<StepBox title="从零装好并验证（每一步都有预期输出）" :steps='[{"title":"1 · 确认 Node","body":"node --version，应输出 v18 或更高。低于 18 没有原生 fetch，流式示例会直接报错。","tip":"用 nvm 或 fnm 切版本，别改系统自带 Node"},{"title":"2 · Python / uv（可选）","body":"Python 与 uv 不是本课必需：全课只有 090 讲的一份 .py 片段会用到，且那一段只读、不依赖第三方包。想读它时再装 Python 3.11+ 即可，本阶段没有任何一步需要验证它们。","tip":"别为了「两套环境都装好」卡在这里，先跑通 node `examples/starter/run.mjs` --stub"},{"title":"3 · 配置密钥","body":"cp examples/starter/.env.example examples/starter/.env，按需填 OPENAI_API_KEY / OPENAI_BASE_URL / MODEL_NAME。","tip":"纯 KEY=`VALUE`，不要写 export；.env 已被 .gitignore 忽略"},{"title":"4 · 零密钥验证","body":"node examples/starter/run.mjs --stub，应打印工具调用、结果回注、最终答案与 Trace 摘要。","tip":"这一步不联网、不花钱，用来确认环境没装错"},{"title":"5 · 真实接口验证（可选）","body":"去掉 --stub 再跑；若报 401 先查 BASE_URL 末尾的 /v1 与组织头，若工具调用不生效先确认模型支持 tool_calls。","tip":"失败时按[第 006 讲](/guide/setup)的常见坑逐条排查"}]' />
 
 <CheckList id="check-006" title="环境自检" items="node -v ≥ 18（唯一硬性要求）|node examples/starter/run.mjs --stub 能打印完整工具循环与 Trace|三个 --case 场景都能复现|真实密钥未进入 Git，.env 已被 .gitignore 排除|知道 Python / uv 只与 090 讲片段有关，属于可选" />
 

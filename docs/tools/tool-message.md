@@ -9,7 +9,7 @@ description: 能画出一次工具调用的完整时序，并处理乱序与并�
 
 > 把结果回注说清楚，才能解释很多诡异现象：模型重复调用、把工具结果当用户指令、或者答非所问。
 
-## tool_call_id 为什么是唯一配对键
+## `tool_call_id` 为什么是唯一配对键
 
 这一讲用时序图开场。先顺着箭头数清消息在谁之间往返，再看代码里的 `tool_call_id` 怎么把结果配回去。
 
@@ -51,7 +51,7 @@ for (const c of reply.tool_calls) {
 
 `run.mjs` 里遇到不可恢复错误会设 stopped=`'FATAL_TOOL_ERROR'`，但**仍然先执行 `messages.push` 把错误回注**再 break。理由是：错误是这一轮的观测事实，历史里少一条 tool 消息，与上一条 assistant 的 `tool_calls` 就不配对，后续做回放、续跑或转人工时消息链是不完整的。
 
-另一个容易忽略的细节是 Trace 也要记失败事件：`trace.tool(step, call, result)` 在 if 分支之前调用，因此 error=`INVALID_PARAM` 会留下带 status:`'error'` 与 `error_code` 的事件。第 099 讲做失败归因时，靠的正是这条事件而不是模型事后复述的「刚才好像出错了」。
+另一个容易忽略的细节是 Trace 也要记失败事件：`trace.tool(step, call, result)` 在 if 分支之前调用，因此 error=`INVALID_PARAM` 会留下带 status:`'error'` 与 `error_code` 的事件。[第 099 讲](/production/trace-regression)做失败归因时，靠的正是这条事件而不是模型事后复述的「刚才好像出错了」。
 
 <SequenceDiagram title="一次调用的七个时刻" actors="用户|应用|模型|工具服务" :steps='[{"from":"用户","to":"应用","label":"提问","kind":"call"},{"from":"应用","to":"模型","label":"messages + tools","kind":"call"},{"from":"模型","to":"应用","label":"tool_calls(id, name, args)","kind":"return"},{"from":"应用","to":"工具服务","label":"校验后执行","kind":"call"},{"from":"工具服务","to":"应用","label":"结构化结果","kind":"return"},{"from":"应用","to":"模型","label":"追加 tool 消息再请求","kind":"call"},{"from":"模型","to":"应用","label":"最终回答","kind":"return"}]' caption="注意最后两步：应用要带着新消息再请求一次模型" />
 
@@ -85,4 +85,4 @@ for (const r of results) {
 | 只回注成功结果 | 看不到失败 | 把部分成功说成全部成功 |
 | 只回注部分结果 | 缺失的工具调用无对应消息 | 接口报错或模型编造 |
 
-<Callout type="idea" title="可诊断性" text="把每一次 `tool_calls` 与对应 tool 结果按 id 写进 Trace，第 099 讲的失败归因完全依赖这条配对关系。" />
+<Callout type="idea" title="可诊断性" text="把每一次 `tool_calls` 与对应 tool 结果按 id 写进 Trace，[第 099 讲](/production/trace-regression)的失败归因完全依赖这条配对关系。" />

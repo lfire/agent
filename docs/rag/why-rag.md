@@ -41,7 +41,7 @@ RAG 真正解决的是「知识在变、量大、需要引用来源」这三类�
 
 `examples/atlas/knowledge.mjs` 的 `retrieve(question, tenant)` 里有三处容易被跳过的处理：先用 acl 过滤再打分（无权文档不能占掉 `TopK`）、中文按单字切词并去掉「的了么吗呢是」这类停用字、命中分数低于 2 的候选直接丢弃（避免单字偶然命中）。任何一处省掉，都会出现「召回了不该看的文档」或「随便一个问题都召回一堆无关内容」。
 
-更关键的是拒答：`answerWithCitations()` 在 hits 为空时返回 { answer:'现有资料无法确定，建议转人工或补充材料。', citations:[], refused:true }，而不是让模型尽力编一段。这是第 039 讲的核心，也是第 097 讲评测里 `missingCitations` 硬门禁要守的底线。RAG 的价值不只是「答得对」，更在于**答不了时能明确说答不了**。
+更关键的是拒答：`answerWithCitations()` 在 hits 为空时返回 { answer:'现有资料无法确定，建议转人工或补充材料。', citations:[], refused:true }，而不是让模型尽力编一段。这是[第 039 讲](/rag/rerank-citation)的核心，也是[第 097 讲](/production/eval-layers)评测里 `missingCitations` 硬门禁要守的底线。RAG 的价值不只是「答得对」，更在于**答不了时能明确说答不了**。
 
 **权限过滤必须发生在检索之前**
 
@@ -56,7 +56,7 @@ export function retrieve(question, tenant, chunks = chunk(POLICY)) {
 }
 ```
 
-> `assertAcl('t1')` 断言 t1 永远召回不到 p3；第 101 讲的权限矩阵会复用这条不变量。
+> `assertAcl('t1')` 断言 t1 永远召回不到 p3；[第 101 讲](/production/compliance)的权限矩阵会复用这条不变量。
 
 <ConceptDiagram type="flow3" title="最小检索增强链路" labels="问题：改写与向量化|检索：取回候选片段|生成：带引用地回答" caption="检索发生在生成之前，因此召回质量决定了答案上限" />
 

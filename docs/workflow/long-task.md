@@ -31,7 +31,7 @@ description: 能把长任务放进可靠队列，并让用户始终知道进展
 
 队列防「瞬时高峰把 Worker 打垮」；租约防「一个任务被两个 Worker 同时执行」；心跳防「Worker 假死但任务永远占着不释放」；超时防「某个下游挂住导致任务永久卡在 working」。四者缺一，长任务都会以不同方式变成僵尸任务。
 
-状态与事件要同时更新：Worker 领取时 emit `STATE_DELTA`(submitted→working) 并写租约过期时间；每 30s 续约并 emit 一次心跳；租约到期而其他 Worker 接手时，先按第 067 讲查 effects 再决定续做。第 103 讲的 SRE 部分会把这些机制映射到具体 SLO。
+状态与事件要同时更新：Worker 领取时 emit `STATE_DELTA`(submitted→working) 并写租约过期时间；每 30s 续约并 emit 一次心跳；租约到期而其他 Worker 接手时，先按[第 067 讲](/workflow/durable-execution)查 effects 再决定续做。[第 103 讲](/production/reliability)的 SRE 部分会把这些机制映射到具体 SLO。
 
 ## 让用户始终知道进展
 
@@ -48,7 +48,7 @@ const missed = bus.replay(3) // 客户端只收 step >= 3 的增量
 bus.summary() // { state, eventCount, types } 用于核对状态与事件是否一致
 ```
 
-> `summary()` 里的 state 与最后一条 `STATE_DELTA.to` 必须相等，这是第 088 讲的重放断言。
+> `summary()` 里的 state 与最后一条 `STATE_DELTA.to` 必须相等，这是[第 088 讲](/multi/ag-ui-trust)的重放断言。
 
 <SequenceDiagram title="一次长任务的状态流转" actors="前端|API|队列|Worker|通知" :steps='[{"from":"前端","to":"API","label":"提交任务，立即返回 run_id","kind":"call"},{"from":"API","to":"队列","label":"入队（带幂等键）","kind":"call"},{"from":"队列","to":"Worker","label":"领取并续约租约","kind":"call"},{"from":"Worker","to":"前端","label":"心跳与进度事件","kind":"return"},{"from":"Worker","to":"通知","label":"完成 / 需审批 / 失败","kind":"call"}]' caption="前端订阅的是状态事件，而不是等一个长连接响应" />
 

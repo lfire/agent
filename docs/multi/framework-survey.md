@@ -45,7 +45,7 @@ AutoGen 一类偏「对话式协商」：Agent 通过消息互相讨论，适合
 
 列五项：能否限制跳数、能否持久化中间状态、产物是否有显式 schema、失败能否局部重做、Trace 能否按 `agent_id` 拆分。前三项决定可审计性，后两项决定可运维性。用同一份 20 题回放集分别跑一遍，记录平均跳数、`P95`、Token、以及「同一输入两次运行结果是否一致」。
 
-别忽略第 064 讲那个问题：换框架时，幂等、预算、Trace、评测、完成判据这六件业务资产是否还在自己手里。多 Agent 框架越往上接管，越容易把这六件一起吞进去，等要接第 103 讲的灰度与 SLO 时才发现拿不到底层数据。
+别忽略[第 064 讲](/frameworks/checkpoint-stream)那个问题：换框架时，幂等、预算、Trace、评测、完成判据这六件业务资产是否还在自己手里。多 Agent 框架越往上接管，越容易把这六件一起吞进去，等要接[第 103 讲](/production/reliability)的灰度与 SLO 时才发现拿不到底层数据。
 
 **统一评测口径的对照脚本**
 
@@ -63,7 +63,7 @@ for (const impl of [autoGenRunner, crewRunner, sopRunner]) {
 }
 ```
 
-> deterministic 为 false 时，第 099 讲的回归门禁就失去意义——这是硬淘汰项。
+> deterministic 为 false 时，[第 099 讲](/production/trace-regression)的回归门禁就失去意义——这是硬淘汰项。
 
 <Quiz no="S-085" q="要求每次交付都能复现相同步骤与产物格式，最合适的是？" :options='["自由群聊","SOP / 产物驱动的角色流水线","随机 Swarm","单轮提示词"]' answer="1" explain="显式 SOP 与产物模板让流程可测、可回归；自由协作更适合探索。" />
 

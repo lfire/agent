@@ -19,7 +19,7 @@ while (!`isDone(state)`) 的循环条件由程序判定；每轮第一句是 `th
 
 看到 `reply.final` 时先 `verify(reply, this.trace)` 再返回，答案不能越过事实校验。for 循环里的 `this.execute` 封装了校验、鉴权、幂等与超时；state.messages.push(toolMessage(...)) 完成结果回注；`this.trace.tool` 留痕；`replanIfNeeded` 只重置受影响子图；checkpoint 每步落盘。把这五个位置记住，后面读框架的状态图源码时，你会发现它们只是同一套结构的不同封装。
 
-读这段主干时，可以顺手做一个替换练习：把 store 从内存 Map 换成文件实现，看哪些代码需要改。若只有 store 的 load / save / checkpoint 三个方法变化，说明抽象边界干净；若循环里到处出现文件路径与序列化细节，说明持久化逻辑已经泄漏。这个练习也是后面第 057 讲「逃逸成本」的具体测法。
+读这段主干时，可以顺手做一个替换练习：把 store 从内存 Map 换成文件实现，看哪些代码需要改。若只有 store 的 load / save / checkpoint 三个方法变化，说明抽象边界干净；若循环里到处出现文件路径与序列化细节，说明持久化逻辑已经泄漏。这个练习也是后面[第 057 讲](/frameworks/framework-matrix)「逃逸成本」的具体测法。
 
 为什么把五个扩展点抽出来？框架会换、API 会变，但 guard / execute / verify / checkpoint / trace 是任何 Agent 系统都逃不掉的位置；认准它们，迁移只是换适配层。
 
@@ -29,13 +29,13 @@ while (!`isDone(state)`) 的循环条件由程序判定；每轮第一句是 `th
 
 读 `examples/atlas/runtime.mjs` 时按六处对照：① `for (step < maxSteps)` 是步数硬预算；② `trace.emit model.call` 保证每轮模型调用可计账；③ `messages.push(assistant)` 与后面的 `messages.push(tool)` 保证消息链配对；④ `seen` Map 保证重复动作在执行前被拦；⑤ `CLAIM_WITHOUT_EVIDENCE` 保证收束答案有证据；⑥ `checkpoints.push` 保证任意一步的状态可恢复。
 
-再看 `execute()` 一侧的两处：`tools.mjs` 的 scope 复验保证身份不被模型入参覆盖，effects Map 保证写操作幂等。八处合起来，就是这个 Runtime 相对「把模型输出直接当结果」多出来的全部工程价值。第 048 讲的通关标准不是背下这八条，而是能指着源码行号说出来。
+再看 `execute()` 一侧的两处：`tools.mjs` 的 scope 复验保证身份不被模型入参覆盖，effects Map 保证写操作幂等。八处合起来，就是这个 Runtime 相对「把模型输出直接当结果」多出来的全部工程价值。[第 048 讲](/runtime/runtime-source)的通关标准不是背下这八条，而是能指着源码行号说出来。
 
 ## 用四个变体验证自己真的读懂了
 
-动手做四次小改动，每次预测输出再验证：把 `maxSteps` 从 8 改成 1，normal 场景应返回 `STEP_LIMIT`；把 seen 的阈值从 2 改成 3，loop 场景会多跑一步才停；把 verify 的正则删掉，人为构造一条「已退款」但无工具事件的脚本，应不再抛错（说明这层保障失效）；把 `checkpoints.push` 注释掉，断点恢复就无从谈起（第 050 讲会直接暴露）。
+动手做四次小改动，每次预测输出再验证：把 `maxSteps` 从 8 改成 1，normal 场景应返回 `STEP_LIMIT`；把 seen 的阈值从 2 改成 3，loop 场景会多跑一步才停；把 verify 的正则删掉，人为构造一条「已退款」但无工具事件的脚本，应不再抛错（说明这层保障失效）；把 `checkpoints.push` 注释掉，断点恢复就无从谈起（[第 050 讲](/memory/checkpointer)会直接暴露）。
 
-这种「改一处 → 预测 → 观察」的练法，比通读十遍源码有效。第 099 讲做失败归因、第 103 讲做灰度回滚时，判断依据同样来自对这八处保证的熟悉程度：知道哪一处的改动会带来哪种可观测的变化。
+这种「改一处 → 预测 → 观察」的练法，比通读十遍源码有效。[第 099 讲](/production/trace-regression)做失败归因、[第 103 讲](/production/reliability)做灰度回滚时，判断依据同样来自对这八处保证的熟悉程度：知道哪一处的改动会带来哪种可观测的变化。
 
 **一条命令复跑 Runtime 相关断言**
 
@@ -45,7 +45,7 @@ node examples/atlas/run.mjs
 #   工具白名单与参数校验 / 重复动作终止 / 声称无证据被拒 / 检查点可恢复
 ```
 
-> 完整断言清单见 `examples/atlas/README.md`；第 104 讲会用它做端到端验收。
+> 完整断言清单见 `examples/atlas/README.md`；[第 104 讲](/production/atlas-capstone)会用它做端到端验收。
 
 <LineByLine title="Runtime 主干逐行解析" code="export class Runtime {\n  constructor(\n    private cfg: Config,\n    private tools: ToolRegistry,\n    private trace: Trace\n  ) {}\n\n  async run(task: Task, ctx: Context) {\n    const state = (await this.store.load(task.id)) ?? initState(task)\n    while (!isDone(state)) {\n      this.guard(state) // 步数/Token/写次数/重复动作\n      const reply = await this.model(state.messages, this.tools.visible(ctx))\n      this.trace.model(reply)\n      if (reply.final) {\n        verify(reply, this.trace)\n        await this.store.save(state)\n        return reply\n      }\n      for (const call of reply.calls) {\n        const res = await this.execute(call, ctx) // 校验/鉴权/幂等/超时\n        state.messages.push(toolMessage(call.id, res))\n        this.trace.tool(call, res)\n      }\n      state = replanIfNeeded(state) // 只重置受影响子图\n      await this.store.checkpoint(state) // 可断点恢复\n    }\n    return this.finish(state)\n  }\n}" notes="依赖注入让模型、工具、存储、审计都可替换与测试|从存储加载状态，支持服务重启后续做|循环条件由程序判定，不靠模型自评|每轮先跑护栏，硬约束优先于任何推理|工具可见范围按身份动态计算|模型事件进 Trace|最终答案先做事实校验再返回|工具执行封装所有安全边界|结果回注形成闭环|失败或冲突时局部重规划|每步落检查点|统一收束出口" />
 

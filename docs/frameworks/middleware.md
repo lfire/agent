@@ -25,7 +25,7 @@ description: 能在模型调用前后插入横切逻辑，且不破坏流式与�
 
 常见四类钩子：`before_model`（改 messages、注入记忆、检查预算）、`after_model`（记录 token、检查是否越权工具）、`wrap_tool_call`（参数校验、幂等键、限流、审计）、`after_agent`（收束校验、成本账单）。把顺序写进配置并随 `run_id` 记录，线上排查时才能复现当时经过了哪些拦截点。
 
-和第 031 讲的 Server 四道拦截是同一套思路，只是位置从网络边界移到模型调用边界。一个具体组合：`before_model` 检查 tenant 与预算 → `wrap_tool_call` 做白名单与幂等 → `after_model` 累加 token → `after_agent` 跑 verify 并写成本账单。四个钩子各管一层，互不重叠。
+和[第 031 讲](/mcp/build-mcp-server)的 Server 四道拦截是同一套思路，只是位置从网络边界移到模型调用边界。一个具体组合：`before_model` 检查 tenant 与预算 → `wrap_tool_call` 做白名单与幂等 → `after_model` 累加 token → `after_agent` 跑 verify 并写成本账单。四个钩子各管一层，互不重叠。
 
 **围栏 + 计量的中间件骨架**
 
@@ -46,7 +46,7 @@ const guard = {
 }
 ```
 
-> 第 080 讲会把这个骨架写成完整可运行版，并用 Scorecard 展示各维度分数。
+> [第 080 讲](/deep/middleware-guard)会把这个骨架写成完整可运行版，并用 Scorecard 展示各维度分数。
 
 ## 别在中间件里破坏流式与状态
 
@@ -58,7 +58,7 @@ const guard = {
 
 给一个中间件加四行日志后跑一次固定任务，控制台应当依次出现 `before_model`(step=0)、`wrap_tool_call`(`query_order`)、`after_model`(tokens=756)、`before_model`(step=1)、`after_agent`(bill)。顺序错乱通常意味着钩子被注册到了不同作用域，或者 `wrap_tool_call` 里的异步没有 await 就返回了。
 
-再加一条数值断言：`after_model` 累计的 tokens 之和必须等于 `after_agent` 账单里的 `modelTokens`。两者对不上，说明有模型调用没经过埋点——最常见的是失败重试那一次绕过了钩子。第 080 讲的可归因成本报告，前提正是这条等式成立。
+再加一条数值断言：`after_model` 累计的 tokens 之和必须等于 `after_agent` 账单里的 `modelTokens`。两者对不上，说明有模型调用没经过埋点——最常见的是失败重试那一次绕过了钩子。[第 080 讲](/deep/middleware-guard)的可归因成本报告，前提正是这条等式成立。
 
 **计量一致性断言**
 

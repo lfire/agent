@@ -9,7 +9,7 @@ description: 交付一条可暂停、可审核、可局部重做、可失败续�
 
 > 把 DDD、持久化、HITL、产物版本、补偿与队列装进一个真实项目：从一句话需求到可导出的演示文稿。
 
-## 八步流水线里 run_id 串起什么
+## 八步流水线里 `run_id` 串起什么
 
 验收时盯住一条主线索：`run_id` 贯穿立项、审核、局部重做与导出，任何一步都能回答「现在卡在哪个状态、上一版是谁批准的」。这条线断了，流水线就退化成一串各自为政的脚本。
 
@@ -27,9 +27,9 @@ intake：校验输入、生成 `runId`、写初始快照。outline：拉数据�
 
 ## 端到端验收的六条检查
 
-① `run(0,false)` 返回 interrupted 且 cursor 停在 approve；② resume 后从 cursor 续做，前两步 effects 不增加；③ redo 只标记一页并让 version+1；④ 人为在第 4 步失败两次，续做后无重复副作用；⑤ `replay(3)` 只返回增量事件且最后一个 `STATE_DELTA` 与 summary().state 一致；⑥ 导出文件里每个数字都能追到一次计算（第 093 讲）。
+① `run(0,false)` 返回 interrupted 且 cursor 停在 approve；② resume 后从 cursor 续做，前两步 effects 不增加；③ redo 只标记一页并让 version+1；④ 人为在第 4 步失败两次，续做后无重复副作用；⑤ `replay(3)` 只返回增量事件且最后一个 `STATE_DELTA` 与 summary().state 一致；⑥ 导出文件里每个数字都能追到一次计算（[第 093 讲](/multimodal/evidence-chart)）。
 
-六条都过，再把同样的输入喂给 `examples/atlas/eval.mjs` 的 `gate()` 做质量与成本门禁。到这里 Atlas 已经具备「能跑、能停、能改、能续、能审计」五个性质，第 104 讲的结课验收只是把 L9–L12 的能力再叠加上去。
+六条都过，再把同样的输入喂给 `examples/atlas/eval.mjs` 的 `gate()` 做质量与成本门禁。到这里 Atlas 已经具备「能跑、能停、能改、能续、能审计」五个性质，[第 104 讲](/production/atlas-capstone)的结课验收只是把 L9–L12 的能力再叠加上去。
 
 **一条命令复跑本阶段断言**
 

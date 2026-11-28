@@ -7,7 +7,7 @@ description: 理解贯穿项目如何逐阶段长大，并选一条适合自己�
 
 # 第 008 讲 · 全课地图：MiniAgent → Atlas 的十三次演进
 
-> 这不是 104 篇互不相干的文章。从这一讲开始，你会维护同一个项目：每阶段给它加一层能力，第 104 讲收束成一个能上线、能评测、能扛攻击的平台。
+> 这不是 104 篇互不相干的文章。从这一讲开始，你会维护同一个项目：每阶段给它加一层能力，[第 104 讲](/production/atlas-capstone)收束成一个能上线、能评测、能扛攻击的平台。
 
 ## 十三次演进每次给系统加了什么
 
@@ -31,7 +31,7 @@ L7 用自研 Runtime 作尺子去读框架，L8 把任务变成可暂停、可�
 
 ## Atlas 是怎么一阶段一阶段长出来的
 
-L0–L2 用 `examples/starter/` 六个文件跑通「messages → `tool_calls` → 结果回注 → 收束」，第 024 讲交付 MiniAgent v1；L3 给它接上 MCP 能力声明与白名单；L4 加 `knowledge.mjs` 做检索、引用与拒答；L5 写 `runtime.mjs` 的循环、预算、重复检测与失败恢复；L6 把状态拆成 State / 短期 / 长期 / Workspace；L7 用框架重写同一套控制流并比较接管范围；L8 引入 `workflow.mjs` 的任务状态机与人工审批。
+L0–L2 用 `examples/starter/` 六个文件跑通「messages → `tool_calls` → 结果回注 → 收束」，[第 024 讲](/tools/mini-agent-v1)交付 MiniAgent v1；L3 给它接上 MCP 能力声明与白名单；L4 加 `knowledge.mjs` 做检索、引用与拒答；L5 写 `runtime.mjs` 的循环、预算、重复检测与失败恢复；L6 把状态拆成 State / 短期 / 长期 / Workspace；L7 用框架重写同一套控制流并比较接管范围；L8 引入 `workflow.mjs` 的任务状态机与人工审批。
 
 L9 用 Skills 与中间件把约束从提示词搬进结构；L10 用 `events.mjs` 的任务总线做多 Agent 协作；L11 加图片与表格输入并让每个数字可追溯；L12 用 `eval.mjs` 把门禁、红队、成本账单接进 CI，最后 node `examples/atlas/run.mjs` 一次跑 14 条断言完成端到端验收。每阶段都是「在上一阶段的同一个工程上加一层」，不是另起炉灶写 13 个 demo。
 
@@ -78,6 +78,6 @@ node examples/atlas/run.mjs
 
 <Callout type="tip" title="怎么标记自己的进度" text="每阶段结束打一个 git tag（如 stage-L2），并保存一份当时的 `examples/atlas` 自检输出。后面读框架源码或做评测时，可以拿自己的实现逐点对照，而不是只看别人的抽象；进度打卡只记「看过」，tag 才记「做出来过」。" />
 
-<Callout type="tip" title="能判断一个需求该不该用 Agent，说清分界与自主度，并零密钥跑通最小闭环" text="能判断一个需求该不该用 Agent，说清分界与自主度，并零密钥跑通最小闭环。MiniAgent v1 是第 024 讲（L2 阶段）才交付的项目，本阶段只需要把判断力与最小闭环跑通。" />
+<Callout type="tip" title="能判断一个需求该不该用 Agent，说清分界与自主度，并零密钥跑通最小闭环" text="能判断一个需求该不该用 Agent，说清分界与自主度，并零密钥跑通最小闭环。MiniAgent v1 是[第 024 讲](/tools/mini-agent-v1)（L2 阶段）才交付的项目，本阶段只需要把判断力与最小闭环跑通。" />
 
 <KnowledgeCard title="导学阶段收束" points="Agent = 带观测反馈的动作闭环|自主度要与审批回滚能力一起升级|五层技术地图用于定位问题|主线项目逐阶段长大" pitfalls="跳过导学直接抄框架代码|把整站当成文档站来读" summary="后面每一讲都要动手跑，并验证边界与失败表现。" />

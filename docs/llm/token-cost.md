@@ -44,7 +44,7 @@ console.log(bill.modelTokens, bill.modelCostYuan, bill.p95Ms)
 // breakdownByStep 能指出钱花在第几步，而不是只看总数
 ```
 
-> `examples/atlas/eval.mjs` · 第 102 讲会用同一份账单定位「重试次数异常」这类隐性成本。
+> `examples/atlas/eval.mjs` · [第 102 讲](/production/cost-latency)会用同一份账单定位「重试次数异常」这类隐性成本。
 
 ## 三个降本位置，按收益排序
 

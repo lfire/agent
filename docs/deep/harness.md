@@ -52,7 +52,7 @@ function executeRefund(a, ctx) {
 
 列一张表：规则 / 当前所在层 / 违反时能否被程序拒绝 / 有无对应 Trace 事件 / 有无回归样本。逐行看，凡是「不能拒绝」或「没有样本」的，都是待搬迁移项。一个健康的系统里，安全与资金类规则应当全部在 L2 以上，提示词里只剩风格与表达要求。
 
-第 100 讲的红队样本集、第 099 讲的门禁，本质上是给这张表提供自动化验证：每次改动约束层，都要跑一遍注入与越权样本，确认拦截数没有下降。没有回归样本的约束，半年后会被无意中改松。
+[第 100 讲](/production/redteam)的红队样本集、[第 099 讲](/production/trace-regression)的门禁，本质上是给这张表提供自动化验证：每次改动约束层，都要跑一遍注入与越权样本，确认拦截数没有下降。没有回归样本的约束，半年后会被无意中改松。
 
 <ArchBlueprint title="Harness 的五层约束" :layers='[{"name":"身份与边界","note":"最稳定","protocol":"AGENT.md","items":[{"label":"人格与边界","sub":"常驻","detail":"定义不做什么，比定义做什么更重要","tone":"blue"}]},{"name":"完成判据","note":"可执行","protocol":"校验器","items":[{"label":"完成判据","sub":"可执行","detail":"写成校验器而不是形容词","tone":"purple"}]},{"name":"能力加载","note":"渐进披露","protocol":"Skills / MCP","items":[{"label":"Skills","sub":"渐进披露","detail":"用到才加载，避免上下文常驻膨胀","tone":"green"}]},{"name":"Workspace","note":"产物外置","protocol":"URI 引用","items":[{"label":"Workspace","sub":"产物外置","detail":"大块中间结果按 URI 引用","tone":"orange"}]},{"name":"执行护栏","note":"程序强制","items":[{"label":"Middleware","sub":"预算/围栏","detail":"越权、重复、超限一律在这里拦","tone":"gray"}]}]' caption="越靠下的约束越该由代码实现，越靠上才交给文本" />
 

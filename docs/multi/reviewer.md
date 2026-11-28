@@ -29,7 +29,7 @@ issues 还要带证据引用：只说「引用缺失」不够，要指明哪个�
 
 Reviewer 不该只说「不合格」。驳回必须带结构化 issues：[`{ field:'evidence_ref', reason:'引用指向不存在的 chunk', severity:'blocking' }`]，子 Agent 才能定向修改。同时要有 `maxRework`（例如 2 次）与 `onOverflow`（转人工），否则两个 Agent 会围绕同一处分歧无限往返。
 
-Reviewer 只回 issues 与版本号，执行方据此定向修改；每轮生成新版本，旧版保留供差异比对。第 044 讲的 Plan State、第 069 讲的产物契约，在这里变成「返工状态机」：pending → submitted → `rejected(v)` → `resubmitted(v+1)` → approved。
+Reviewer 只回 issues 与版本号，执行方据此定向修改；每轮生成新版本，旧版保留供差异比对。[第 044 讲](/runtime/plan-state)的 Plan State、[第 069 讲](/workflow/redo-version)的产物契约，在这里变成「返工状态机」：pending → submitted → `rejected(v)` → `resubmitted(v+1)` → approved。
 
 **带次数上限的返工状态机**
 
@@ -45,9 +45,9 @@ function review(artifact, issues, attempt) {
 
 ## Reviewer 自己也会被绕过
 
-常见绕过：子 Agent 在产物里写「已通过复核」之类的自述，主 Agent 若把这段文本当成状态就会跳过 Reviewer。状态只能来自状态机，不能来自产物内容——这和第 044 讲「模型自评不能作为终止依据」是同一条规则。
+常见绕过：子 Agent 在产物里写「已通过复核」之类的自述，主 Agent 若把这段文本当成状态就会跳过 Reviewer。状态只能来自状态机，不能来自产物内容——这和[第 044 讲](/runtime/plan-state)「模型自评不能作为终止依据」是同一条规则。
 
-另一个风险是 Reviewer 与执行者用同一个模型、同一份上下文，容易犯同样的错。实务上让 Reviewer 只看产物与规则、不看执行过程的解释，反而更独立；第 098 讲校准 LLM-as-a-Judge 时也会用到这个「隔离上下文」的技巧。
+另一个风险是 Reviewer 与执行者用同一个模型、同一份上下文，容易犯同样的错。实务上让 Reviewer 只看产物与规则、不看执行过程的解释，反而更独立；[第 098 讲](/production/judge)校准 LLM-as-a-Judge 时也会用到这个「隔离上下文」的技巧。
 
 ## 返工次数设成 1 / 2 / 3 轮的成本对照
 

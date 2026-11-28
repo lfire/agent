@@ -37,7 +37,7 @@ PDF 要处理栏位与表格，HTML 要去导航与脚本，Markdown 可以保�
 
 文档 v1 → v2 只改了第三章一句话，若全量重建，62 个块的向量与引用全部失效，历史答案里的 `chunk_id` 也跟着作废。正确做法是给每块算 `content_hash`，导入时先比对哈希，只更新真正变化的块；未变的块沿用原 `chunk_id`，历史引用仍然可点开。`examples/atlas/knowledge.mjs` 的 `chunk()` 用 `doc_id` + 文本长度 + 首字符做一个演示版稳定标识，生产里换成内容哈希即可。
 
-分块还要处理删除：v2 删掉一整节时，对应块要标记 deprecated 而不是物理删除，否则老 Trace 里的引用会指向空内容。第 035 讲的 metadata 里 version、`source_uri`、acl、`heading_path` 四个字段，就是为了让「这块从哪来、属于哪个版本、谁能看、在文档什么位置」四件事都能被程序判定。
+分块还要处理删除：v2 删掉一整节时，对应块要标记 deprecated 而不是物理删除，否则老 Trace 里的引用会指向空内容。[第 035 讲](/rag/chunk-id-metadata)的 metadata 里 version、`source_uri`、acl、`heading_path` 四个字段，就是为了让「这块从哪来、属于哪个版本、谁能看、在文档什么位置」四件事都能被程序判定。
 
 **稳定标识 + 内容哈希的最小版本控制**
 
@@ -55,7 +55,7 @@ index.upsert({
 })
 ```
 
-> 第 039 讲的 `assertCitations()` 会用 `chunk_id` 集合校验答案里的每个引用是否真实存在。
+> [第 039 讲](/rag/rerank-citation)的 `assertCitations()` 会用 `chunk_id` 集合校验答案里的每个引用是否真实存在。
 
 **分块策略对照**
 
@@ -87,7 +87,7 @@ function chunk(md: string, maxTokens = 480, overlap = 60) {
 }
 ```
 
-> heading 路径会写进 metadata，是第 035 讲做权限过滤与引用回溯的关键。
+> heading 路径会写进 metadata，是[第 035 讲](/rag/chunk-id-metadata)做权限过滤与引用回溯的关键。
 
 <Predict no="S-034" q="把一张跨页的报销标准表按固定 500 Token 切成两半，最可能发生什么？" :options='["检索更快，且表格语义无损","表头丢失，后半被当成零散数字","系统自动把两半合并回原表","向量维度随分块变小"]' answer="1" explain="表格需要按结构单独处理并保留表头，否则召回到的片段在语义上是残缺的。" />
 

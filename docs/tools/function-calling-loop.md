@@ -15,7 +15,7 @@ L1 把一次调用变成可计算、可复现的对象，但模型还只会说�
 
 进入循环时 messages = `[system, user]`。第 1 轮模型返回 `assistant(tool_calls=[query_order])`，应用把它 push 进去，数组变成 3 条；执行工具后 push 一条 tool 消息，变成 4 条。第 2 轮请求发的就是这 4 条，模型这时才看到 `{ status: 'shipped' }`。
 
-如果它判断信息足够，返回 `assistant(content='已发货')`，循环结束；如果它还要查物流，就会再发一次 `tool_calls`，数组继续增长到 6 条。也就是说，**每多一步，下一轮都要把前面所有内容重发一遍**，这正是第 009 讲成本模型的来源。
+如果它判断信息足够，返回 `assistant(content='已发货')`，循环结束；如果它还要查物流，就会再发一次 `tool_calls`，数组继续增长到 6 条。也就是说，**每多一步，下一轮都要把前面所有内容重发一遍**，这正是[第 009 讲](/llm/token-cost)成本模型的来源。
 
 三个要素缺一不可：结果回注（否则模型看不见）、终止条件（否则一直调用）、步数上限（否则模型判断失误时会烧到天亮）。其中步数上限必须由代码强制，不能写成提示词里的「请适时停止」。
 
@@ -49,7 +49,7 @@ function assistantMessage(reply) {
 
 `run.mjs` 的循环里，`if (!reply.tool_calls?.length)` 才是正常收束条件，且收束前还要做一次事实校验（统计 Trace 里成功的 `tool.call` 次数）。另外两条退出路径是 `REPEATED_ACTION`（同一 name+args 出现第二次）与 `STEP_LIMIT`（跑满 `cfg.MAX_STEPS=8`），结束时打印的「终止原因」来自程序变量 stopped，不是模型说的一句「我完成了」。
 
-把三种 --case 各跑一次就能看出差别：normal 输出「最终答案」；param-error 输出「最终答案」但轨迹里多一条 error=`INVALID_PARAM` 的 `tool.call`；loop 输出「终止原因: `REPEATED_ACTION`」且没有最终答案。第 045 讲会把这三种终止和预算、死循环检测一起系统化，这里先记住：**模型的自我陈述永远不能作为终止依据**。
+把三种 --case 各跑一次就能看出差别：normal 输出「最终答案」；param-error 输出「最终答案」但轨迹里多一条 error=`INVALID_PARAM` 的 `tool.call`；loop 输出「终止原因: `REPEATED_ACTION`」且没有最终答案。[第 045 讲](/runtime/budget)会把这三种终止和预算、死循环检测一起系统化，这里先记住：**模型的自我陈述永远不能作为终止依据**。
 
 <AgentLoop title="先看一次完整循环" :steps='[{"kind":"thought","label":"需要先知道订单状态","detail":"模型判断现有上下文不足以回答"},{"kind":"action","label":"query_order(order_id=9527)","detail":"输出结构化调用意图，不执行任何动作"},{"kind":"observation","label":"收到 status=shipped","detail":"应用校验后执行工具，结果回注消息链"},{"kind":"thought","label":"信息已足够","detail":"完成判据满足，不再调用工具"},{"kind":"final","label":"回答：订单已发货","detail":"终止循环并返回答案"}]' :budget="8" />
 

@@ -51,13 +51,13 @@ if (trace.hops > topology.maxHops)
   return { stopped: 'HOP_LIMIT', partialArtifacts: collectApproved() }
 ```
 
-> 第 045 讲的预算在多 Agent 层要按「跳数 + 委派数」两个维度计，不能只管单个 Agent 的步数。
+> [第 045 讲](/runtime/budget)的预算在多 Agent 层要按「跳数 + 委派数」两个维度计，不能只管单个 Agent 的步数。
 
 ## 从单 Agent 到多 Agent，成本不是线性增长
 
 一个 Agent 6 步，每步重发一次上下文；三个 Agent 各 4 步且互相传递产物，总模型调用变成 12 次，加上委派消息与汇总消息，输入 Token 往往接近单 Agent 的 2.5–3 倍。所以「拆成多个专家」不天然更快或更省，收益必须来自并行、独立视角或权限隔离中的至少一项。
 
-判断问句：这些子任务能否并行且不共享大部分上下文？若都要读同一份 20 页文档，拆成三个 Agent 只是把同一份内容付三次钱。第 102 讲的成本账单要能按 `agent_id` 拆分，才能发现这类结构性浪费。
+判断问句：这些子任务能否并行且不共享大部分上下文？若都要读同一份 20 页文档，拆成三个 Agent 只是把同一份内容付三次钱。[第 102 讲](/production/cost-latency)的成本账单要能按 `agent_id` 拆分，才能发现这类结构性浪费。
 
 <AgentTopology />
 

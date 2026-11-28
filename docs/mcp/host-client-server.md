@@ -31,7 +31,7 @@ Server 声明能力并保证自己不越权；Client 负责协议、超时、重
 
 顺序是：Client 发 initialize，带 `protocolVersion` 与 capabilities；Server 回 initialize 结果，声明自己支持 tools / resources / prompts 中的哪几类；Client 发 notifications/initialized 表示就绪——**这一步是 Client → Server，不是 → Host**，方向画反会让学生误以为 Host 参与协议协商；此后 Client 才能发 `tools/list` 取清单，再发 `tools/call` 执行。
 
-三方信任责任要分清：Host 是承载 Agent 的应用，负责决定「把哪些 Server 的能力暴露给模型」以及用户授权界面；Client 是与某个 Server 维持会话的协议端点，负责序列化、超时与重连；Server 是能力提供方，负责鉴权、参数校验与审计——它**不能**因为调用方是自家 Agent 就跳过校验。第 030 讲的越权路径，多数都来自把这三方的责任混在一起。
+三方信任责任要分清：Host 是承载 Agent 的应用，负责决定「把哪些 Server 的能力暴露给模型」以及用户授权界面；Client 是与某个 Server 维持会话的协议端点，负责序列化、超时与重连；Server 是能力提供方，负责鉴权、参数校验与审计——它**不能**因为调用方是自家 Agent 就跳过校验。[第 030 讲](/mcp/authorization)的越权路径，多数都来自把这三方的责任混在一起。
 
 ## capabilities 协商失败该怎么处理
 

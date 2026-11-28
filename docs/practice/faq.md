@@ -11,7 +11,7 @@ description: 环境、模型调用、工具循环、MCP、RAG、记忆与评测�
 那是配合逐行讲解的**代码片段**，不是完整工程。请用[可运行起步工程](/examples/)：`node examples/starter/run.mjs --stub` 零依赖、免密钥、免网络，`config / llm / tools / trace` 都补齐了。
 
 **Q：没有模型 API Key，前几讲能学吗？**
-能。`--stub` 用固定脚本模型，可以跑通工具循环、参数错误恢复与重复动作终止；等跑到需要真实模型的讲次，再按第 006 讲配置 `.env`。
+能。`--stub` 用固定脚本模型，可以跑通工具循环、参数错误恢复与重复动作终止；等跑到需要真实模型的讲次，再按[第 006 讲](/guide/setup)配置 `.env`。
 
 **Q：401 / 404，明明 API Key 是对的？**
 先查 `BASE_URL` 末尾是否带了 `/v1`，再查是否需要组织/项目头。用 `examples/starter/run.mjs`（不带 `--stub`）单独验证裸调用，确认接口通了再接框架；`.env` 里写纯 `KEY=VALUE`，不要写 `export`。

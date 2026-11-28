@@ -15,7 +15,7 @@ description: 能画出一次 invoke 在图里的完整流转，并解释条件�
 
 入口把 `state.messages` 交给模型节点；模型返回 AIMessage，可能带 `tool_calls`。条件边检查有没有 `tool_calls`：有 → 进工具节点；工具节点把 ToolMessage 回注到 state，再回到模型节点；没有 → END。
 
-这就是第 017 讲手写循环的图化版本。区别在于终止条件固化在图结构里，模型绕不过去；而额外的步数预算、Token 限额仍要 middleware 补上，框架不会因为「有 END」就自动帮你控成本。
+这就是[第 017 讲](/tools/function-calling-loop)手写循环的图化版本。区别在于终止条件固化在图结构里，模型绕不过去；而额外的步数预算、Token 限额仍要 middleware 补上，框架不会因为「有 END」就自动帮你控成本。
 
 流式事件要分开读：messages 模式给的是生成内容，适合逐字输出；updates 模式给的是节点状态变化，适合渲染「正在调用哪个工具」。两者混用会让前端重复渲染或漏掉工具节点。
 
@@ -44,13 +44,13 @@ graph.addEdge('tools', 'model')
 
 ## 流式事件与终止条件
 
-流式输出让前端逐块看到 token，但要注意**事件顺序**：模型节点开始、工具调用提出、工具执行完成、模型再次开始、最终答案，五类事件要带同一个 `run_id` 与递增 step，否则前端会交错显示。第 088 讲的 AG-UI（面向前端的结构化事件流协议）会把这件事标准化。
+流式输出让前端逐块看到 token，但要注意**事件顺序**：模型节点开始、工具调用提出、工具执行完成、模型再次开始、最终答案，五类事件要带同一个 `run_id` 与递增 step，否则前端会交错显示。[第 088 讲](/multi/ag-ui-trust)的 AG-UI（面向前端的结构化事件流协议）会把这件事标准化。
 
-终止条件不能只看「模型不再提工具」。还要叠加：步数上限、Token 预算、重复动作检测、以及第 044 讲的业务完成判据。框架给的是图上的终止边，业务给的是「什么算完成」，两者缺一都会在长任务里出问题。
+终止条件不能只看「模型不再提工具」。还要叠加：步数上限、Token 预算、重复动作检测、以及[第 044 讲](/runtime/plan-state)的业务完成判据。框架给的是图上的终止边，业务给的是「什么算完成」，两者缺一都会在长任务里出问题。
 
 ## 改一处条件边，复现「一次工具都没执行」
 
-实验：把 `route(state)` 改成永远返回 `'__end__'`，用固定脚本跑一次 invoke。期望输出是最终答案里出现了「已查询订单」之类的话，但 Trace 里 `tool.call` 事件数为 0。这个组合正是第 044 讲 `CLAIM_WITHOUT_EVIDENCE` 要拦的形状，只是这次故障发生在图结构层而不是答案层。
+实验：把 `route(state)` 改成永远返回 `'__end__'`，用固定脚本跑一次 invoke。期望输出是最终答案里出现了「已查询订单」之类的话，但 Trace 里 `tool.call` 事件数为 0。这个组合正是[第 044 讲](/runtime/plan-state) `CLAIM_WITHOUT_EVIDENCE` 要拦的形状，只是这次故障发生在图结构层而不是答案层。
 
 修回条件边后，同一脚本应产生 1 条 `tool.call` 与 1 条 ToolMessage，messages 长度从 3 变 5。把这两个数字写成断言放进 CI，以后任何人改动条件边都会被立刻发现。排查顺序也因此固定：先看编译后的边列表，再看本次 invoke 的事件数，最后才看模型输出。
 
@@ -63,9 +63,9 @@ console.assert(TOOLS.length > 0 && toolEvents.length > 0, '条件边可能被写
 console.assert(out.messages.length >= 5, '工具结果没有回注')
 ```
 
-> 两个断言分别覆盖「有没有执行」与「有没有回注」，对应第 019 讲。
+> 两个断言分别覆盖「有没有执行」与「有没有回注」，对应[第 019 讲](/tools/tool-message)。
 
-<SequenceDiagram title="一次调用的图内流转" actors="入口|模型节点|条件边|工具节点" :steps='[{"from":"入口","to":"模型节点","label":"state.messages","kind":"call"},{"from":"模型节点","to":"条件边","label":"AIMessage(可能含 tool_calls)","kind":"return"},{"from":"条件边","to":"工具节点","label":"有 tool_calls → 继续","kind":"call"},{"from":"工具节点","to":"模型节点","label":"ToolMessage 回注到 state","kind":"call"},{"from":"条件边","to":"入口","label":"无 tool_calls → END","kind":"return"}]' caption="条件边就是第 017 讲那个「是否有工具调用」的分支" />
+<SequenceDiagram title="一次调用的图内流转" actors="入口|模型节点|条件边|工具节点" :steps='[{"from":"入口","to":"模型节点","label":"state.messages","kind":"call"},{"from":"模型节点","to":"条件边","label":"AIMessage(可能含 tool_calls)","kind":"return"},{"from":"条件边","to":"工具节点","label":"有 tool_calls → 继续","kind":"call"},{"from":"工具节点","to":"模型节点","label":"ToolMessage 回注到 state","kind":"call"},{"from":"条件边","to":"入口","label":"无 tool_calls → END","kind":"return"}]' caption="条件边就是[第 017 讲](/tools/function-calling-loop)那个「是否有工具调用」的分支" />
 
 **流式事件里能读到什么**
 

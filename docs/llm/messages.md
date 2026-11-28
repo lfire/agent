@@ -46,7 +46,7 @@ return ORDERS.find(o => o.id === safe.id && o.tenant === safe.tenantId)
 // 即使模型传来 { tenantId: 't2' }，也只会查到 t1 自己的订单
 ```
 
-> 第 030 讲的「参数层权限」与第 100 讲的越权红队，都会用这条覆盖做断言。
+> [第 030 讲](/mcp/authorization)的「参数层权限」与[第 100 讲](/production/redteam)的越权红队，都会用这条覆盖做断言。
 
 <LineByLine title="一条带工具结果的消息链" code=";[\n  { role: &#x27;system&#x27;, content: &#x27;只使用提供的工具回答，不得编造订单状态。&#x27; },\n  { role: &#x27;user&#x27;, content: &#x27;订单 9527 发货了吗？&#x27; },\n  {\n    role: &#x27;assistant&#x27;,\n    content: null,\n    tool_calls: [{ id: &#x27;c1&#x27;, name: &#x27;query_order&#x27;, args: { id: &#x27;9527&#x27; } }]\n  },\n  { role: &#x27;tool&#x27;, tool_call_id: &#x27;c1&#x27;, content: &#x27;{&quot;status&quot;:&quot;shipped&quot;}&#x27; },\n  { role: &#x27;assistant&#x27;, content: &#x27;已发货。&#x27; }\n]" notes="system 常驻，定义不可协商的边界|user 只放本轮请求|assistant 的 content 可以为 null，因为它发的是调用意图|tool_calls 里必须带 id，用于结果配对|tool 消息靠 tool_call_id 对齐|工具结果是 JSON 字符串，不是自然语言|最后一轮模型基于回注结果作答" />
 

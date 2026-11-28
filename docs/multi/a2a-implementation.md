@@ -23,7 +23,7 @@ needs-input 状态的具体载荷：`{ task_id: 't-9', state: 'input-required', 
 
 Client 先取 Agent Card 确认能力与鉴权方式，再发 tasks/send 带 message 与 `taskId`；Server 立即回 submitted，随后异步推进并推送 `STATE_DELTA`；若需要补充材料，把状态置为 input-required 并在 Message 里说明缺什么；完成后产出 Artifact 并置 completed。Client 侧始终以 `taskId` 轮询或订阅事件，不假设一次请求就能拿到结果。
 
-鉴权与失败是两个重点：Bearer Token 要按 Agent Card 声明的 scope 收窄，服务端每次请求都复验（第 030 讲同款）；超时不能盲目重发 tasks/send，要用同一个 `taskId` 先查状态——否则对方可能已经开工，重复提交会生成两份任务、两份账单。
+鉴权与失败是两个重点：Bearer Token 要按 Agent Card 声明的 scope 收窄，服务端每次请求都复验（[第 030 讲](/mcp/authorization)同款）；超时不能盲目重发 tasks/send，要用同一个 `taskId` 先查状态——否则对方可能已经开工，重复提交会生成两份任务、两份账单。
 
 **重连后按 `taskId` 查状态，而不是重发任务**
 
@@ -35,7 +35,7 @@ if (prev.status === 'input-required') return await forwardToUser(prev.message)
 return await client.sendTask(taskId, message)
 ```
 
-> 与第 029 讲的 MCP 断线处理同构：先查状态，再决定是否重发写请求。
+> 与[第 029 讲](/mcp/transports)的 MCP 断线处理同构：先查状态，再决定是否重发写请求。
 
 ## 远程执行失败时保留哪些证据
 

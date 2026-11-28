@@ -29,7 +29,7 @@ seed 让相同输入尽量可复现，但模型版本、批处理顺序、浮点
 
 反过来，创意写作、多方案发散才适合调高。工程上的默认做法不是「全站一个 temperature」，而是按调用点分档：结构化调用 0，工具选择 0，最终面向用户的润色 0.3–0.7。把档位写进调用配置并随 `run_id` 记录，评测时才知道某次分数波动是模型换了还是参数被顺手改了。
 
-## top_p 与 seed 各自能解决什么
+## `top_p` 与 seed 各自能解决什么
 
 `top_p` 控制候选集合的累积概率范围，与 temperature 都在改分布，一般只调一个；同时调两个会让线上表现难以解释。seed 只在部分服务端生效且「尽力而为」，同一 seed 遇到模型版本升级仍可能变化，不能当作可复现保证。真正可复现的是**固定输入**：stub 脚本、固定评测集、固定工具返回值。
 
@@ -44,7 +44,7 @@ if (tools.length) body.tools = tools
 // examples/starter/run.mjs 的 --stub 更进一步，连模型都换成固定脚本
 ```
 
-> 第 098 讲会用同一批样本校准 LLM-as-a-Judge 的偏差，前提也是输入固定。
+> [第 098 讲](/production/judge)会用同一批样本校准 LLM-as-a-Judge 的偏差，前提也是输入固定。
 
 <CodeTabs title="同一任务，两种配置" :tabs='[{"label":"结构化抽取 · 低温","code":"temperature: 0\ntop_p: 1\nseed: 42\nresponse_format: { type: \"json_object\" }","note":"输出稳定，便于解析与回归测试"},{"label":"创意生成 · 高温","code":"temperature: 0.8\ntop_p: 0.95","note":"多样性更高，但同一提示词结果波动大"}]' />
 

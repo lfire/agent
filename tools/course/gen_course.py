@@ -47,6 +47,51 @@ INLINE_RE = re.compile(
     r"(?<![\w`.])(?:" + "|".join(re.escape(t) for t in INLINE_TERMS) + r")(?![\w`.])"
 )
 
+# ---- 讲次交叉引用 → 目标讲义链接 ------------------------------------------
+# 这是确定性映射：讲次号在 content/lessons 里有唯一对应页面，不存在语义猜测。
+def _lesson_links() -> dict[int, str]:
+    # 模块加载期执行，此时 load() 尚未定义，直接读文件
+    stage_slug = {
+        s["id"]: s["slug"]
+        for s in json.loads((CONTENT / "stages.json").read_text(encoding="utf-8"))
+    }
+    out: dict[int, str] = {}
+    for f in sorted((CONTENT / "lessons").glob("L*.json")):
+        d = json.loads(f.read_text(encoding="utf-8"))
+        for l in d["lessons"]:
+            out[int(l["no"])] = f"/{stage_slug[d['stage']]}/{l['slug']}"
+    return out
+
+LESSON_LINK = _lesson_links()
+LESSON_REF = re.compile(r"第\s*(\d{1,3})\s*讲")
+
+
+def linkify_lessons(text: str) -> str:
+    """把正文里的「第 N 讲」换成指向该讲页面的链接；已有链接与行内代码不动。"""
+    if not isinstance(text, str) or not text:
+        return text
+    saved: list[str] = []
+
+    def protect(m):
+        saved.append(m.group(0))
+        return f"\x01{len(saved) - 1}\x01"
+
+    s = re.sub(r"\[[^\]]+\]\([^)]+\)|`[^`]+`", protect, text)
+
+    def repl(m):
+        path = LESSON_LINK.get(int(m.group(1)))
+        return f"[{m.group(0)}]({path})" if path else m.group(0)
+
+    s = LESSON_REF.sub(repl, s)
+    for i, v in enumerate(saved):
+        s = s.replace(f"\x01{i}\x01", v)
+    return s
+
+
+def decorate(text: str) -> str:
+    """先做行内代码标注，再补讲次链接（顺序不能反，否则链接路径会被误标）。"""
+    return linkify_lessons(mark_inline_code(text))
+
 
 def mark_inline_code(text: str) -> str:
     """把受控词表里的技术标识符包上行内代码标记；幂等，不破坏已有反引号。"""
@@ -66,32 +111,53 @@ def mark_inline_code(text: str) -> str:
 
 
 def mark_section_texts(s: dict) -> None:
-    """只标注会经过 Markdown 编译或 RichText 解析的字段，组件 prop 一律不动。"""
+    """只装饰会经过 Markdown 编译或 RichText 解析的字段。
+
+    代码块 body、SVG 标签、直接插值的结构化数据一律不动，避免出现字面
+    `[第 N 讲](...)` 或破坏代码内容。讲次链接是确定性映射，见 linkify_lessons。
+    """
     k = s.get("kind")
     if k in ("prose", "chapter"):
-        s["paras"] = [mark_inline_code(p) for p in s.get("paras", [])]
-        if s.get("lead"):
-            s["lead"] = mark_inline_code(s["lead"])
-    if k == "code":
-        for f in ("lead", "note"):
+        s["paras"] = [decorate(p) for p in s.get("paras", [])]
+        for f in ("lead", "title"):
             if s.get(f):
-                s[f] = mark_inline_code(s[f])
+                s[f] = decorate(s[f])
+    if k == "code":
+        for f in ("lead", "note", "title"):
+            if s.get(f):
+                s[f] = decorate(s[f])
     if k == "chapter" and isinstance(s.get("code"), dict):
         c = s["code"]
         for f in ("title", "note"):
             if c.get(f):
-                c[f] = mark_inline_code(c[f])
+                c[f] = decorate(c[f])
     if k == "table":
-        s["headers"] = [mark_inline_code(str(h)) for h in s.get("headers", [])]
-        s["rows"] = [[mark_inline_code(str(c)) for c in r] for r in s.get("rows", [])]
+        if s.get("title"):
+            s["title"] = decorate(s["title"])
+        s["headers"] = [decorate(str(h)) for h in s.get("headers", [])]
+        s["rows"] = [[decorate(str(c)) for c in r] for r in s.get("rows", [])]
     if k == "callout":  # Callout.vue → RichText
         for f in ("title", "text"):
             if s.get(f):
-                s[f] = mark_inline_code(s[f])
+                s[f] = decorate(s[f])
     if k in ("quiz", "predict"):  # Quiz.vue / AnswerReview.vue → RichText
         for f in ("q", "explain"):
             if s.get(f):
-                s[f] = mark_inline_code(s[f])
+                s[f] = decorate(s[f])
+    if k == "exercise":  # Exercise.vue → explain / hints 均走 RichText
+        if s.get("explain"):
+            s["explain"] = decorate(s["explain"])
+        hints = s.get("hints")
+        if isinstance(hints, list):
+            s["hints"] = [decorate(str(h)) for h in hints]
+        elif isinstance(hints, str):
+            s["hints"] = "|".join(decorate(x) for x in hints.split("|"))
+    if k == "sequence" and s.get("caption"):  # FigureLightbox.vue → RichText
+        s["caption"] = decorate(s["caption"])
+    if k == "steps":  # StepBox.vue → 仅 tip 接 RichText，body/title 仍是纯文本
+        for step in s.get("steps", []):
+            if isinstance(step, dict) and step.get("tip"):
+                step["tip"] = decorate(step["tip"])
 
 
 # ---- 代码块格式化 ----------------------------------------------------------
@@ -342,7 +408,7 @@ def render_lesson(lesson: dict, stage: dict) -> str:
         "",
         f"# 第 {no:03d} 讲 · {lesson['title']}",
         "",
-        f"> {lesson.get('intro','')}",
+        f"> {decorate(lesson.get('intro',''))}",
         "",
     ]
     # 同讲内多道主动回忆题自动生成不重复的题号
@@ -358,7 +424,7 @@ def render_lesson(lesson: dict, stage: dict) -> str:
     if lesson.get("example_note"):
         parts.append(block("Callout", {
             "type": "note", "title": "可运行示例",
-            "text": lesson["example_note"],
+            "text": decorate(lesson["example_note"]),
         }))
         parts.append("")
     return "\n".join(parts).rstrip() + "\n"
@@ -669,7 +735,26 @@ def copy_appendices() -> int:
         rel = src.relative_to(src_root)
         dst = DOCS / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(src, dst)
+        # 附录是纯 Markdown：逐行补讲次链接，跳过 frontmatter、代码块与组件标签行
+        # （组件属性是直接插值，插入 Markdown 链接会显示成字面方括号）。
+        lines = src.read_text(encoding="utf-8").split("\n")
+        out: list[str] = []
+        in_fence = False
+        in_front = False
+        for line in lines:
+            if line.strip() == "---" and not in_fence:
+                in_front = not in_front
+                out.append(line)
+                continue
+            if line.startswith("```"):
+                in_fence = not in_fence
+                out.append(line)
+                continue
+            if in_front or in_fence or line.lstrip().startswith("<"):
+                out.append(line)
+            else:
+                out.append(linkify_lessons(line))
+        dst.write_text("\n".join(out), encoding="utf-8")
         count += 1
     return count
 

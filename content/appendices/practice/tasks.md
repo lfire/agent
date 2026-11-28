@@ -29,4 +29,4 @@ description: 13 个阶段的动手清单，每阶段一个可验收的交付物�
 
 <CheckList id="task-habit" title="贯穿全程的习惯" items="每次调用都记录 usage 与 run_id|硬约束写成代码而不是提示词|失败路径与成功路径一起测|大块产物放 Workspace 不进消息|改动前先有基线评测" />
 
-<Callout type="tip" title="结课项目" text="把所有阶段的产出挂到同一个 run_id 下，跑一次第 104 讲的端到端验收：引用覆盖率 100%、越权 0、审批可中断可恢复、成本与 P95 在预算内。" />
+<Callout type="tip" title="结课项目" text="把所有阶段的产出挂到同一个 run_id 下，跑一次[第 104 讲](/production/atlas-capstone)的端到端验收：引用覆盖率 100%、越权 0、审批可中断可恢复、成本与 P95 在预算内。" />

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import RichText from './RichText.vue'
 
 const props = defineProps<{
   title?: string
@@ -51,7 +52,7 @@ function toggleAll() { all.value = !all.value; if (!all.value) shown.value = 1 }
         <h4>{{ s.title }}</h4>
         <div v-if="s.body" class="go-sub" style="font-size:13.5px;line-height:1.9" v-html="html(s.body)"></div>
         <div v-if="s.tip" class="go-callout tip" style="margin:.55rem 0 0;font-size:13px;padding:.5rem .75rem">
-          <span class="ico">💡</span><div>{{ s.tip }}</div>
+          <span class="ico">💡</span><div><RichText :text="s.tip" /></div>
         </div>
       </div>
     </div>

@@ -16,7 +16,7 @@ description: 13 个阶段的动手清单，每阶段一个可验收的交付物�
 | [L4 知识](/rag/) | 构建可增量更新、带 acl 过滤、会拒答的知识库 | Recall@8 / Faithfulness / 权限隔离三项可量化 |
 | [L5 运行时](/runtime/) | 手写 Runtime：guard / execute / verify / checkpoint / trace | 能逐行解释控制流，并复现一次失败恢复 |
 | [L6 记忆](/memory/) | 实现 Checkpointer + Store + 安全裁剪 + 冲突合并 | 服务重启后恢复，且 tool_calls 配对不破损 |
-| [L7 框架](/frameworks/) | 用 LangGraph 复刻第 048 讲 Runtime，写一个预算中间件 | 能画出图内流转并说明框架的接管范围 |
+| [L7 框架](/frameworks/) | 用 LangGraph 复刻[第 048 讲](/runtime/runtime-source) Runtime，写一个预算中间件 | 能画出图内流转并说明框架的接管范围 |
 | [L8 工作流](/workflow/) | 交付演示文稿流水线：审批中断、局部重做、失败续做 | 三个回归场景断言节点数与产物版本 |
 | [L9 深度](/deep/) | 写两个 Skills + Workspace + write_todos + 围栏中间件 | 技能按需加载，越权与重复动作被拦截 |
 | [L10 协作](/multi/) | 搭 Supervisor 团队并实现一对 A2A Server/Client | 产物契约可校验，远程工件本地复验 |
@@ -29,4 +29,4 @@ description: 13 个阶段的动手清单，每阶段一个可验收的交付物�
 
 <CheckList id="task-habit" title="贯穿全程的习惯" items="每次调用都记录 usage 与 run_id|硬约束写成代码而不是提示词|失败路径与成功路径一起测|大块产物放 Workspace 不进消息|改动前先有基线评测" />
 
-<Callout type="tip" title="结课项目" text="把所有阶段的产出挂到同一个 run_id 下，跑一次第 104 讲的端到端验收：引用覆盖率 100%、越权 0、审批可中断可恢复、成本与 P95 在预算内。" />
+<Callout type="tip" title="结课项目" text="把所有阶段的产出挂到同一个 run_id 下，跑一次[第 104 讲](/production/atlas-capstone)的端到端验收：引用覆盖率 100%、越权 0、审批可中断可恢复、成本与 P95 在预算内。" />

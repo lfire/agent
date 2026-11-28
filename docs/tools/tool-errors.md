@@ -17,7 +17,7 @@ description: 能设计一套让模型看得懂、又能被程序分类的错误�
 
 致命错误（schema 不匹配）不回注模型，直接终止并告警——这类问题继续对话只会污染上下文。判断 retryable 的权力在应用，不在模型：让模型自己决定「要不要再试」，等于把预算控制交出去。
 
-还有一条容易漏的：错误信息也要带 `tool_call_id`，与成功结果用同一种回注结构，否则 Trace 里会缺一段，第 099 讲的失败归因就断链了。
+还有一条容易漏的：错误信息也要带 `tool_call_id`，与成功结果用同一种回注结构，否则 Trace 里会缺一段，[第 099 讲](/production/trace-regression)的失败归因就断链了。
 
 错误分类可以画成一棵小决策树：先看是不是参数格式问题（是→retryable），再看是不是权限（否→禁止重试、记审计），再看是不是外部临时故障（是→退避且占预算），最后看是不是业务规则拒绝（否重试、换方案）。把树写成配置表，新增错误码时只加一行，不必改循环代码。
 
@@ -27,7 +27,7 @@ description: 能设计一套让模型看得懂、又能被程序分类的错误�
 
 最小可用分类：`INVALID_PARAM`（参数不对，retryable:true，改对再试）、`NOT_FOUND`（查无此对象，retryable:false，换查询条件或转人工）、`UNKNOWN_TOOL`（不在白名单，retryable:false，属安全事件要记审计）、`FORBIDDEN`（身份无权，retryable:false，绝不重试）、`TOO_LARGE`（结果超预算，retryable:false，需截断或改路径引用）。atlas/`tools.mjs` 的 `fail(code, message, retryable)` 就是这五类的载体。
 
-Runtime 只做一次判定：`if (!result.ok && !result.error.retryable)` → stopped=`'FATAL_TOOL_ERROR'` 并升级人工；可恢复错误则照常回注，让下一轮模型自己改。这张表的价值在于**新增一种错误只改表、不改循环**：第 031 讲的限流、第 101 讲的权限矩阵都只是往表里加行。
+Runtime 只做一次判定：`if (!result.ok && !result.error.retryable)` → stopped=`'FATAL_TOOL_ERROR'` 并升级人工；可恢复错误则照常回注，让下一轮模型自己改。这张表的价值在于**新增一种错误只改表、不改循环**：[第 031 讲](/mcp/build-mcp-server)的限流、[第 101 讲](/production/compliance)的权限矩阵都只是往表里加行。
 
 **Runtime 的单一错误分支**
 
@@ -39,13 +39,13 @@ if (!result.ok && !result.error.retryable) {
 messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result) })
 ```
 
-> 错误回注在终止判定之后仍会执行——历史完整性优先，见第 019 讲。
+> 错误回注在终止判定之后仍会执行——历史完整性优先，见[第 019 讲](/tools/tool-message)。
 
 ## 错误信息该写给谁看
 
 同一个错误对象服务三类消费者：code 给程序做分支，message 给模型决定下一步，Trace 里的 `error_code` 给人做归因。所以 message 要写成「text 必须是字符串（当前收到 number）」这种可操作的话，而不是「执行失败，请稍后重试」——后者既没告诉模型错在哪，也没给排查留线索。
 
-但不要把内部细节泄给模型：数据库堆栈、内网地址、租户信息都不该进 message，它们属于审计日志。第 100 讲的数据外泄红队里，就有一类样本专门诱导模型把工具错误里的敏感字段复述出来。做法是拆成两个字段：对外 message 精简可操作，对内 detail 写全并只落 Trace。
+但不要把内部细节泄给模型：数据库堆栈、内网地址、租户信息都不该进 message，它们属于审计日志。[第 100 讲](/production/redteam)的数据外泄红队里，就有一类样本专门诱导模型把工具错误里的敏感字段复述出来。做法是拆成两个字段：对外 message 精简可操作，对内 detail 写全并只落 Trace。
 
 **错误分类与回传策略**
 

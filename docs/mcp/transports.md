@@ -33,7 +33,7 @@ SSE（服务端流式推送）适合服务器需要持续向 Client 推事件、
 
 故障复盘：Client 发 `tools/call`(refund) 后网络超时，Server 其实已执行成功；Client 重连并重试，如果没有幂等键，退款发生两次。SSE 侧可以用 Last-Event-ID 从断点续收事件，但它只解决「事件没收到」，不解决「调用是否生效」——后者必须由 Server 侧按幂等键去重，并在响应里带 deduped 标记。
 
-因此远程 MCP 的最小可观测集是四元组：`session_id`、`request_id`、`idempotency_key`、`event_id`。Trace 里四条齐全，才能在事后回答「这一笔到底执行了几次」。第 042 讲设计执行轨迹、第 099 讲做失败归因，都会要求这四元组；本地 stdio 阶段可以先不建，但远程化那天必须补上。
+因此远程 MCP 的最小可观测集是四元组：`session_id`、`request_id`、`idempotency_key`、`event_id`。Trace 里四条齐全，才能在事后回答「这一笔到底执行了几次」。[第 042 讲](/runtime/trace)设计执行轨迹、[第 099 讲](/production/trace-regression)做失败归因，都会要求这四元组；本地 stdio 阶段可以先不建，但远程化那天必须补上。
 
 **重连后先查状态，再决定重试**
 
@@ -67,7 +67,7 @@ return await server.call('tools/call', { name, arguments, idempotencyKey })
 | 网关超时 > 工具超时 | 假失败引发重试 | 分层配置超时 |
 | 鉴权头不透传 | 工具参数夹带凭据 | 连接层校验后剥离 |
 
-<Quiz no="S-029" q="远程 MCP 服务断线重连后，最需要显式处理的是？" :options='["重新拉取模型权重","会话 ID 与未完成请求的幂等/续传","换一个端口","清空所有工具定义"]' answer="1" explain="网络边界让「请求到底执行了没有」变得不确定，这正是第 021 讲幂等键要覆盖的场景。" />
+<Quiz no="S-029" q="远程 MCP 服务断线重连后，最需要显式处理的是？" :options='["重新拉取模型权重","会话 ID 与未完成请求的幂等/续传","换一个端口","清空所有工具定义"]' answer="1" explain="网络边界让「请求到底执行了没有」变得不确定，这正是[第 021 讲](/tools/idempotency)幂等键要覆盖的场景。" />
 
 <CheckList id="check-029" title="远程传输上线前自检" items="会话 ID 有生成与校验逻辑|断线后能查询未完成任务状态|写类调用带幂等键|网关超时大于单次工具超时|鉴权头不随工具参数透传" />
 

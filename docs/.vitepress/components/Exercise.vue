@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import RichText from './RichText.vue'
 
 const props = defineProps<{
   title?: string
@@ -39,7 +40,7 @@ const code = computed(() => String(props.solution ?? '').replace(/\\n/g, '\n'))
       <div v-for="(h, i) in hintList" :key="i">
         <Transition name="go-fade">
           <div v-if="i < hintAt" class="go-callout idea" style="font-size:13px;padding:.55rem .8rem;margin:.5rem 0">
-            <span class="ico">💡</span><div><b>提示 {{ i + 1 }}：</b>{{ h }}</div>
+            <span class="ico">💡</span><div><b>提示 {{ i + 1 }}：</b><RichText :text="h" /></div>
           </div>
         </Transition>
       </div>
@@ -48,7 +49,7 @@ const code = computed(() => String(props.solution ?? '').replace(/\\n/g, '\n'))
           <pre class="go-ex-solution">{{ code }}</pre>
         </div>
       </Transition>
-      <div v-if="explain" class="go-sub" style="margin-top:.6rem">{{ explain }}</div>
+      <div v-if="explain" class="go-sub" style="margin-top:.6rem"><RichText :text="explain" /></div>
     </div>
   </div>
 </template>

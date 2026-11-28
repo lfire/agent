@@ -25,7 +25,7 @@ description: 能把业务问题变成受控 SQL，并拦住危险语句与全表
 
 第一道：只允许只读连接，数据库账号本身没有写权限。第二道：SQL 生成后先做 AST 解析，拒绝任何非 `SELECT` 语句、拒绝多语句、拒绝系统表与危险函数。第三道：代价估计，扫描行数或 `JOIN` 复杂度超阈值就拒绝并让模型改写或加条件。第四道：强制租户条件，由服务端在 `WHERE` 里注入 `tenant_id`，不信任模型写的过滤。
 
-四道里最容易被跳过的是第三道：一条没有 LIMIT 的全表 `JOIN` 在测试库里 200ms 返回，上生产就是几十秒并拖慢整库。把代价估计写成硬拒绝而不是事后超时，是第 092 讲资源配额的同款思路。
+四道里最容易被跳过的是第三道：一条没有 LIMIT 的全表 `JOIN` 在测试库里 200ms 返回，上生产就是几十秒并拖慢整库。把代价估计写成硬拒绝而不是事后超时，是[第 092 讲](/multimodal/sandbox)资源配额的同款思路。
 
 **生成之后、执行之前的静态检查**
 
@@ -37,13 +37,13 @@ if (ast.estimatedRows > 100_000) return fail('SCAN_TOO_LARGE', '请补充时间�
 return executeReadonly(injectTenant(sql, ctx.identity.tenantId), { timeoutMs: 3000 })
 ```
 
-> `injectTenant` 由服务端改写 `WHERE`，模型无法覆盖；呼应第 030 讲的身份注入。
+> `injectTenant` 由服务端改写 `WHERE`，模型无法覆盖；呼应[第 030 讲](/mcp/authorization)的身份注入。
 
 ## SQL 错了要让模型看得懂
 
 拒绝时回结构化错误（code + 可操作 message + retryable），例如 `SCAN_TOO_LARGE`「请补充时间范围，当前预计扫描 120 万行」，让下一轮模型自己改写。只回「执行失败」会让它在原地反复提交同一条语句，白耗预算。
 
-还要把每次生成的 SQL、AST 检查结果、扫描行数写进 Trace。第 099 讲做失败归因时，「是模型写错了 SQL 还是权限拦得太严」必须能一眼分辨；第 101 讲的审计也会检查有没有人绕过只读账号。
+还要把每次生成的 SQL、AST 检查结果、扫描行数写进 Trace。[第 099 讲](/production/trace-regression)做失败归因时，「是模型写错了 SQL 还是权限拦得太严」必须能一眼分辨；[第 101 讲](/production/compliance)的审计也会检查有没有人绕过只读账号。
 
 <SequenceDiagram title="一次查询的四道闸" actors="用户|Agent|校验器|只读库" :steps='[{"from":"用户","to":"Agent","label":"自然语言问题","kind":"call"},{"from":"Agent","to":"校验器","label":"生成 SQL + 口径说明","kind":"call"},{"from":"校验器","to":"只读库","label":"SELECT 检查 / 表白名单 / WHERE 必需","kind":"call"},{"from":"只读库","to":"Agent","label":"受限行数结果","kind":"return"},{"from":"Agent","to":"用户","label":"结论 + 查询语句 + 口径","kind":"return"}]' caption="结论要连同 SQL 与口径一起给出，便于复核" />
 

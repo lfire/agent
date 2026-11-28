@@ -59,7 +59,7 @@ rl.on('line', line => {
 
 验证方式不是「启动没报错」，而是手工喂一行并比对输出：向 stdin 写入 `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{...}}`，检查 stdout 是否恰好一行合法的 initialize 结果，且 stderr 里只有日志。再喂 `tools/list`，检查返回的每个工具都有 name、description、`inputSchema` 三个字段——缺 `inputSchema` 时 Client 侧无法生成参数，模型会开始编造字段。
 
-把这两条请求写成一个 shell 测试脚本，每改一次 Server 就跑一次。第 031 讲做完整 Server 时，这份脚本会扩成含权限、限流、错误码的四组断言。可运行、可重复，是这一阶段所有示例的共同标准。
+把这两条请求写成一个 shell 测试脚本，每改一次 Server 就跑一次。[第 031 讲](/mcp/build-mcp-server)做完整 Server 时，这份脚本会扩成含权限、限流、错误码的四组断言。可运行、可重复，是这一阶段所有示例的共同标准。
 
 **Server 侧（示意，可直接改造成真实工具）**
 

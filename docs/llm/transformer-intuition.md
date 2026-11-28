@@ -33,9 +33,9 @@ description: 能解释上下文为什么有效、为什么长上下文又贵又�
 
 ## 多模态请求到底改了 messages 的哪一处
 
-只改 user 消息的 content：从字符串变成数组。第一项 `{ type:'text', text:'指出这张截图里的报错区域' }`，第二项 { type:`'image_url'`, `image_url`:{ url:'data:image/png;base64,...', detail:`'high'` } }。模型看到的是两类 Token 排在同一序列里，文本指令与图像块共享同一个上下文预算，所以第 013 讲的预算表要把图片 Token 一并算进去。
+只改 user 消息的 content：从字符串变成数组。第一项 `{ type:'text', text:'指出这张截图里的报错区域' }`，第二项 { type:`'image_url'`, `image_url`:{ url:'data:image/png;base64,...', detail:`'high'` } }。模型看到的是两类 Token 排在同一序列里，文本指令与图像块共享同一个上下文预算，所以[第 013 讲](/llm/context-budget)的预算表要把图片 Token 一并算进去。
 
-实务上有两件事必须靠程序而不是靠模型看图：截图里的具体金额、单号、坐标，要用 OCR 或 DOM 提取成结构化字段再交给模型；表格里的数值，要用 CSV/Excel 解析后做计算（090 讲）。模型擅长判断「哪块区域是报错」，不擅长精确抄写 18 位单号。把两类任务分开，第 093 讲的「每个数字可追溯」才有基础。
+实务上有两件事必须靠程序而不是靠模型看图：截图里的具体金额、单号、坐标，要用 OCR 或 DOM 提取成结构化字段再交给模型；表格里的数值，要用 CSV/Excel 解析后做计算（090 讲）。模型擅长判断「哪块区域是报错」，不擅长精确抄写 18 位单号。把两类任务分开，[第 093 讲](/multimodal/evidence-chart)的「每个数字可追溯」才有基础。
 
 **文本与图片共用一个 content 数组**
 
@@ -53,13 +53,13 @@ const user = {
 // 发送前先校验：文件大小 ≤ 5MB、MIME 为 image/png|jpeg、b64 可解码
 ```
 
-> 第 089 讲会处理图片过大 / 格式不支持 / base64 错误这三类整轮失败。
+> [第 089 讲](/multimodal/vision)会处理图片过大 / 格式不支持 / base64 错误这三类整轮失败。
 
 <Callout type="note" title="缩写速记：KV cache" text="KV cache = 推理时缓存每层注意力的 Key/Value。稳定前缀能命中缓存而降本；说「长上下文完全免费」是错的，它只是省掉重复计算。" />
 
 <ArchBlueprint title="从输入到输出的一条序列" :layers='[{"name":"输入编码","note":"统一成 Token","protocol":"Token IDs","items":[{"label":"文本","sub":"BPE 分词","detail":"中文一字常占 1–2 Token","tone":"blue"},{"label":"图像","sub":"切块编码","detail":"视觉 Token 与文本共用序列","tone":"purple"}]},{"name":"注意力层","note":"上下文关联","protocol":"KV cache","items":[{"label":"自注意力","sub":"相关性加权","detail":"每个位置读取此前所有位置","tone":"green"},{"label":"缓存","sub":"前缀复用","detail":"稳定前缀命中缓存可降本降延迟","tone":"orange"}]},{"name":"生成","note":"逐 Token 采样","items":[{"label":"采样","sub":"概率分布","detail":"temperature / top_p 在这里生效","tone":"gray"}]}]' caption="点击模块查看它与 Agent 工程的关系" />
 
-<Quiz no="S-016" q="关于长上下文，下面哪条说法正确？" :options='["窗口越长，模型对每条信息的注意力一定越强","只要没超窗口就没有成本问题","序列变长会带来近似平方的计算开销，且无关内容会稀释关键约束","KV cache 会让长上下文完全免费"]' answer="2" explain="容量、成本、可召回性是三件事。第 013 讲的预算与裁剪正是为了解决后两件。" />
+<Quiz no="S-016" q="关于长上下文，下面哪条说法正确？" :options='["窗口越长，模型对每条信息的注意力一定越强","只要没超窗口就没有成本问题","序列变长会带来近似平方的计算开销，且无关内容会稀释关键约束","KV cache 会让长上下文完全免费"]' answer="2" explain="容量、成本、可召回性是三件事。[第 013 讲](/llm/context-budget)的预算与裁剪正是为了解决后两件。" />
 
 <StepBox title="把序列长度从 2k 加到 8k" :steps='[{"title":"把序列长度从 2k 加到 8k","body":"观察注意力计算量近似按平方增长","tip":"记录延迟与显存"},{"title":"在 system 里加一个当前时间戳","body":"对比缓存命中率变化","tip":"稳定前缀才会命中"},{"title":"把高清图换成缩略图","body":"对比视觉 Token 数与账单","tip":"判断版面不必传原图"}]' />
 

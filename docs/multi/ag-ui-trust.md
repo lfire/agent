@@ -29,7 +29,7 @@ description: 能把 Agent 执行过程变成前端可消费的事件流，并建
 
 前端需要的不是模型原始 token，而是结构化事件：`RUN_STARTED`、`STATE_DELTA`、`TOOL_CALL_START`/END、`TEXT_MESSAGE_CONTENT`、`ARTIFACT_PUBLISHED`、`RUN_FINISHED`，每条带 `run_id`、step（全局递增）、timestamp。`events.mjs` 的 `emit()` 正是 `{ type, run_id, step: seq++, timestamp: seq, ...data }` 这个形状。
 
-顺序比内容更敏感：`TOOL_CALL_START` 与 `TOOL_CALL_END` 必须按 `toolCallId` 配对，`STATE_DELTA` 的 from 必须等于上一条的 to。前端据此渲染进度与待办；若事件乱序，用户会看到「已完成」之后又冒出一条工具调用。第 071 讲的断线补偿、第 084 讲的状态一致性，都要靠这组不变量。
+顺序比内容更敏感：`TOOL_CALL_START` 与 `TOOL_CALL_END` 必须按 `toolCallId` 配对，`STATE_DELTA` 的 from 必须等于上一条的 to。前端据此渲染进度与待办；若事件乱序，用户会看到「已完成」之后又冒出一条工具调用。[第 071 讲](/workflow/long-task)的断线补偿、[第 084 讲](/multi/shared-state)的状态一致性，都要靠这组不变量。
 
 **重放断言：状态与最后一条事件一致**
 
@@ -53,9 +53,9 @@ console.assert(bus.summary().state === 'completed')
 
 ## 跨组织信任边界的四条硬规则
 
-一是身份：对方 Agent 的声明不能当身份用，必须走独立鉴权与 scope 校验。二是数据：出网前做字段级允许清单，工具结果与 Trace 常比最终答案包含更多信息。三是指令：来自外部 Agent 的消息一律作为不可信数据（第 014 讲），不得进入 system 层。四是审计：跨组织调用要记录双方 `taskId`、版本、审批人，且留存策略符合各自合规要求。
+一是身份：对方 Agent 的声明不能当身份用，必须走独立鉴权与 scope 校验。二是数据：出网前做字段级允许清单，工具结果与 Trace 常比最终答案包含更多信息。三是指令：来自外部 Agent 的消息一律作为不可信数据（[第 014 讲](/llm/prompt-engineering)），不得进入 system 层。四是审计：跨组织调用要记录双方 `taskId`、版本、审批人，且留存策略符合各自合规要求。
 
-把这四条写成红队样本：伪造 Agent Card、在 Message 里夹带指令、诱导回传内部 Trace、用过期 Token 复用旧任务。第 100 讲的红队集、第 101 讲的权限矩阵，到这里扩展到了组织边界；第 103 讲的多租户与 SLO 则负责让这些规则在半年后仍然生效。
+把这四条写成红队样本：伪造 Agent Card、在 Message 里夹带指令、诱导回传内部 Trace、用过期 Token 复用旧任务。[第 100 讲](/production/redteam)的红队集、[第 101 讲](/production/compliance)的权限矩阵，到这里扩展到了组织边界；[第 103 讲](/production/reliability)的多租户与 SLO 则负责让这些规则在半年后仍然生效。
 
 <Callout type="note" title="缩写速记：AG-UI" text="AG-UI = 面向前端的 Agent 事件协议，把思考、工具调用与状态变化变成可消费的结构化事件流。" />
 

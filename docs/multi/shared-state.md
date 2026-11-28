@@ -41,7 +41,7 @@ transition(next, payload = {}) {
 }
 ```
 
-> 返回 this 支持链式调用；第 087 讲曾因漏掉 return 导致断线重放断言失败。
+> 返回 this 支持链式调用；[第 087 讲](/multi/a2a-implementation)曾因漏掉 return 导致断线重放断言失败。
 
 ## 并发写冲突用版本，不用「最后写的赢」
 

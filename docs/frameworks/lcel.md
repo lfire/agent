@@ -31,7 +31,7 @@ LCEL 的降级节点要保持输出契约：`withFallbacks` 换掉的是实现�
 
 LCEL 的写法形如 `const chain = prompt.pipe(model).withFallback(fallbackModel).pipe(parser)`，可读性来自「数据从左往右流」。三条实用能力都由同一套 Runnable 约定派生：并行分支（把一份输入同时送给两个组件再合并）、失败回退（`withFallback`）、批量（batch，让有限并发受控）。
 
-但「可读」不等于「可靠」。管道把执行顺序写在表达式里，第 042 讲要求的逐步 Trace 就必须显式打开回调或自己加包装，否则出问题时只能看到整条链的最终结果。这一点在工程评审里要提前约定：每个组件在 invoke 前后 emit 一条带 step 与耗时的事件。
+但「可读」不等于「可靠」。管道把执行顺序写在表达式里，[第 042 讲](/runtime/trace)要求的逐步 Trace 就必须显式打开回调或自己加包装，否则出问题时只能看到整条链的最终结果。这一点在工程评审里要提前约定：每个组件在 invoke 前后 emit 一条带 step 与耗时的事件。
 
 **管道 + 回退 + 显式埋点**
 
@@ -51,13 +51,13 @@ const chain = traced('prompt', prompt)
   .pipe(traced('parser', parser))
 ```
 
-> finally 里埋点，失败也留痕；与第 031 讲的审计写法一致。
+> finally 里埋点，失败也留痕；与[第 031 讲](/mcp/build-mcp-server)的审计写法一致。
 
 ## 管道什么时候不够用
 
-三条信号：需要根据中间结果**循环**（第 041 讲的 ReAct）、需要分支后再汇合并保留状态（第 063 讲的状态图）、需要跨请求暂停与恢复（第 068 讲的人工审批）。出现任一条，就该从链升级到图或工作流，而不是往管道里塞越来越多的条件判断。
+三条信号：需要根据中间结果**循环**（[第 041 讲](/runtime/react-loop)的 ReAct）、需要分支后再汇合并保留状态（[第 063 讲](/frameworks/langgraph-state)的状态图）、需要跨请求暂停与恢复（[第 068 讲](/workflow/human-approval)的人工审批）。出现任一条，就该从链升级到图或工作流，而不是往管道里塞越来越多的条件判断。
 
-降级也要验证：换链之后下游解析器拿到的结构变了，整条链会在最不显眼的地方崩掉。用第 012 讲的 schema 校验 + 固定评测集跑一遍才能确认「回退」真的是回退而不是换了种输出格式。
+降级也要验证：换链之后下游解析器拿到的结构变了，整条链会在最不显眼的地方崩掉。用[第 012 讲](/llm/structured-output)的 schema 校验 + 固定评测集跑一遍才能确认「回退」真的是回退而不是换了种输出格式。
 
 ## 并行分支与 batch 的实测对照
 
@@ -75,7 +75,7 @@ if (failed.length)
   return { partial: true, succeeded: results.filter(r => !(r instanceof Error)) }
 ```
 
-> `returnExceptions` 让单条失败不拖垮整批，与第 020 讲的部分失败处理一致。
+> `returnExceptions` 让单条失败不拖垮整批，与[第 020 讲](/tools/parallel-calls)的部分失败处理一致。
 
 **并行分支 + 回退**
 

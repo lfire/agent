@@ -35,7 +35,7 @@ description: 交付第一个可运行 Agent：带工具白名单、步数预算�
 
 node `examples/starter/run.mjs` --stub 应得到最终答案且 Trace 中有一条 ok 的 `tool.call`；--case=param-error 应看到 error=`INVALID_PARAM` 后修正并成功；--case=loop 应看到 `guard.stop` `REPEATED_ACTION` 而不是最终答案。三条都跑通，才说明闭环、错误恢复、预算终止这三项能力真的在代码里，而不是只在文字里。
 
-一个常见的自测误区：三条命令都跑通了，就把 `MAX_STEPS` 从 8 改成 2 再跑一次。正常闭环只需 2 步仍会通过，但 param-error 需要 3 步会被 `STEP_LIMIT` 截断——这恰好说明「步数预算」和「可恢复错误重试」会互相挤占预算。第 045 讲会把预算拆成步数、Token、墙钟时间三维，避免这种隐性冲突。
+一个常见的自测误区：三条命令都跑通了，就把 `MAX_STEPS` 从 8 改成 2 再跑一次。正常闭环只需 2 步仍会通过，但 param-error 需要 3 步会被 `STEP_LIMIT` 截断——这恰好说明「步数预算」和「可恢复错误重试」会互相挤占预算。[第 045 讲](/runtime/budget)会把预算拆成步数、Token、墙钟时间三维，避免这种隐性冲突。
 
 **把验收写成可重复执行的检查**
 
@@ -58,7 +58,7 @@ done
 | `trace.mjs` 三类事件 | 在控制台复现一次运行 | L5 落盘、L12 做失败归因 |
 | `run.mjs` 五步循环 | guard → 模型 → 执行 → 回注 → 收束 | L5 补 checkpoint、L8 补人工中断 |
 
-<StepBox title="五个文件搭起来（对应 examples/starter/）" :steps='[{"title":"1 · config.mjs","body":"读环境变量，定义模型、端点、MAX_STEPS=8、工具白名单","tip":"所有上限集中配置，方便评测时调参"},{"title":"2 · llm.mjs","body":"裸 HTTP 调用 + 响应规范化 + chatJson 修复重试（对应 007 / 012 讲）","tip":"把不同供应商的响应统一成 { content, tool_calls, usage }"},{"title":"3 · tools.mjs","body":"每个工具导出 schema、validate、execute；写操作带幂等键","tip":"身份由调用参数显式传入，不读全局会话"},{"title":"4 · trace.mjs","body":"记录每步的 model.call / tool.call / guard.stop 与 usage","tip":"Trace 从第一天就要有，事后补几乎不可能"},{"title":"5 · run.mjs","body":"循环入口，同时也是命令行入口（不再单独写 cli.ts）","tip":"node examples/starter/run.mjs --stub 直接跑通"}]' />
+<StepBox title="五个文件搭起来（对应 examples/starter/）" :steps='[{"title":"1 · config.mjs","body":"读环境变量，定义模型、端点、MAX_STEPS=8、工具白名单","tip":"所有上限集中配置，方便评测时调参"},{"title":"2 · llm.mjs","body":"裸 HTTP 调用 + 响应规范化 + chatJson 修复重试（对应 007 / 012 讲）","tip":"把不同供应商的响应统一成 `{ content, tool_calls, usage }`"},{"title":"3 · tools.mjs","body":"每个工具导出 schema、validate、execute；写操作带幂等键","tip":"身份由调用参数显式传入，不读全局会话"},{"title":"4 · trace.mjs","body":"记录每步的 model.call / tool.call / guard.stop 与 usage","tip":"Trace 从第一天就要有，事后补几乎不可能"},{"title":"5 · run.mjs","body":"循环入口，同时也是命令行入口（不再单独写 cli.ts）","tip":"node `examples/starter/run.mjs` --stub 直接跑通"}]' />
 
 **运行时骨架（可直接扩展）**
 

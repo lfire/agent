@@ -39,7 +39,7 @@ L7 看懂了框架，但任务一跨天、要等人审批，单次请求就不�
 
 `events.mjs` 里 `STATES=['submitted','working','input-required','completed','failed','canceled']`，六个值对应六类前端行为：排队中、执行中、需要你操作、完成、失败、已取消。漏掉 input-required，人工审批就只能做成「失败后重新发起」，用户看不到待办；漏掉 canceled，用户点取消后任务还在后台继续跑并扣费。
 
-每个状态迁移都要 emit 一条 `STATE_DELTA`（带 from/to），并用递增 step 串起来。`transition()` 里 `if (!STATES.includes(next)) throw new Error('UNKNOWN_STATE')` 是硬约束：状态不能由模型或前端随意写值。第 071 讲的通知、第 088 讲的前端事件流，都靠这组枚举保持一致语义。
+每个状态迁移都要 emit 一条 `STATE_DELTA`（带 from/to），并用递增 step 串起来。`transition()` 里 `if (!STATES.includes(next)) throw new Error('UNKNOWN_STATE')` 是硬约束：状态不能由模型或前端随意写值。[第 071 讲](/workflow/long-task)的通知、[第 088 讲](/multi/ag-ui-trust)的前端事件流，都靠这组枚举保持一致语义。
 
 **一次任务的事件序列**
 
@@ -55,7 +55,7 @@ L7 看懂了框架，但任务一跨天、要等人审批，单次请求就不�
 
 > 断线后 `replay(from=4)` 就能补齐错过的事件，不必重放整个任务。
 
-<Callout type="note" title="缩写速记：DDD" text="DDD = 领域驱动设计。本阶段只借它区分「业务事实」与「Agent 临时上下文」，不要求先学完整方法论；第 066 讲展开。" />
+<Callout type="note" title="缩写速记：DDD" text="DDD = 领域驱动设计。本阶段只借它区分「业务事实」与「Agent 临时上下文」，不要求先学完整方法论；[第 066 讲](/workflow/ddd-states)展开。" />
 
 <Compare title="两种对象的差别" :panels='[{"label":"一次请求","code":"输入 → 模型 → 输出\n生命周期 = 一次 HTTP 请求\n失败 = 重试整个请求","note":"简单、无状态、易测"},{"label":"业务对象","code":"项目 → 大纲 → 页面 → 审核 → 导出\n生命周期 = 数小时 / 数天\n失败 = 局部重做 + 断点恢复","note":"有状态、有责任人、有版本"}]' note="一旦出现「等人工」「服务重启后继续」，就必须引入工作流状态。" />
 

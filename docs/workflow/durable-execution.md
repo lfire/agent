@@ -49,9 +49,9 @@ async run(from = 0, approved = true) {
 
 ## 断点恢复要验三件事
 
-一是不重复副作用：恢复后 effects 的 key 数量不增加。二是状态连续：done 数组里节点顺序不重复、不缺项。三是配对完整：若断点落在带工具调用的那一轮，messages 里 `assistant(tool_calls)` 与对应 tool 消息都在（第 051 讲）。三条写成断言，比肉眼比对日志可靠。
+一是不重复副作用：恢复后 effects 的 key 数量不增加。二是状态连续：done 数组里节点顺序不重复、不缺项。三是配对完整：若断点落在带工具调用的那一轮，messages 里 `assistant(tool_calls)` 与对应 tool 消息都在（[第 051 讲](/memory/trimming-summary)）。三条写成断言，比肉眼比对日志可靠。
 
-还有一个并发陷阱：同一 `runId` 被两个 Worker 同时恢复，两边都从 cursor=2 开始，副作用各做一次。做法是给执行器加租约（lease）与版本号（乐观锁），提交快照时带上 version，落后版本直接拒绝。第 071 讲的队列与心跳、第 103 讲的多租户隔离，都建立在这层保护之上。
+还有一个并发陷阱：同一 `runId` 被两个 Worker 同时恢复，两边都从 cursor=2 开始，副作用各做一次。做法是给执行器加租约（lease）与版本号（乐观锁），提交快照时带上 version，落后版本直接拒绝。[第 071 讲](/workflow/long-task)的队列与心跳、[第 103 讲](/production/reliability)的多租户隔离，都建立在这层保护之上。
 
 **节点执行模板**
 

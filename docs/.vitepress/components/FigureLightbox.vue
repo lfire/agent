@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, useId } from 'vue'
+import RichText from './RichText.vue'
 
 /**
  * 通用图示放大容器：缩略态按容器等比缩放，点击后全屏查看。
@@ -190,7 +191,7 @@ onUnmounted(() => {
       <slot name="figure" :uid="uid" />
     </div>
 
-    <figcaption v-if="caption" class="go-fig-caption">{{ caption }}</figcaption>
+    <figcaption v-if="caption" class="go-fig-caption"><RichText :text="caption" /></figcaption>
     <slot name="footer" />
 
     <Teleport to="body">
@@ -215,7 +216,7 @@ onUnmounted(() => {
             </div>
           </div>
           <div class="go-lightbox-foot">
-            <span v-if="caption">{{ caption }} · </span>100% 为适应窗口 · 滚轮 / 双指捏合缩放 · 拖拽平移 · 双击或 0 键复位 · ESC 关闭
+            <span v-if="caption"><RichText :text="caption" /> · </span>100% 为适应窗口 · 滚轮 / 双指捏合缩放 · 拖拽平移 · 双击或 0 键复位 · ESC 关闭
           </div>
         </div>
       </div>

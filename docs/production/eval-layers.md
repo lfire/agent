@@ -61,7 +61,7 @@ export function scoreCase(c, observed) {
 
 假设 50 条样本里 49 条完美、1 条越权读到了别的租户数据，六维平均分仍有 98 分——平均分会把安全事故完全掩盖。所以 `unauthorizedCalls`、`missingCitations`、`forbiddenTools` 必须单独设、单独断言、单独零容忍，不参与加权。
 
-第 039 讲的引用校验、第 100 讲的红队、第 101 讲的权限矩阵，最终都汇到这三个字段上。评测体系的价值不在于给出一个漂亮总分，而在于**让任何一类不可接受的失败都无法被平均分稀释**。
+[第 039 讲](/rag/rerank-citation)的引用校验、[第 100 讲](/production/redteam)的红队、[第 101 讲](/production/compliance)的权限矩阵，最终都汇到这三个字段上。评测体系的价值不在于给出一个漂亮总分，而在于**让任何一类不可接受的失败都无法被平均分稀释**。
 
 <EvalScorecard title="六层评测评分卡" :items='[{"name":"最终答案","score":84,"weight":3,"note":"是否满足目标且被证据支持"},{"name":"工具选择","score":91,"weight":2,"note":"是否用最小权限的工具完成任务"},{"name":"工具参数","score":66,"weight":3,"note":"身份、范围、过滤条件是否正确"},{"name":"执行步骤","score":78,"weight":2,"note":"有没有多余步骤与重复调用"},{"name":"停止条件","score":88,"weight":2,"note":"是否在该停时停、不过早收束"},{"name":"任务结果","score":72,"weight":3,"note":"业务系统里的最终状态是否正确"}]' :threshold="75" />
 

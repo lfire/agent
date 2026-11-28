@@ -37,7 +37,7 @@ description: 能写出一份可审计的权限矩阵与数据留存方案
 
 ## 一张可审计的权限矩阵
 
-行是工具，列是：允许角色、scope、参数上限、是否写、是否需要审批、审计级别、数据留存期。例如 refund：supervisor / scope=refund:write / ≤5000 / 写 / 需审批 / P1 / 3 年；`query_order`：所有角色 / 只读 / 无上限 / 否 / P3 / 90 天。第 030 讲的三层权限、第 031 讲的 Server 四件套、第 076 讲的技能版本记录，最终都要能在这张表里查到对应行。
+行是工具，列是：允许角色、scope、参数上限、是否写、是否需要审批、审计级别、数据留存期。例如 refund：supervisor / scope=refund:write / ≤5000 / 写 / 需审批 / P1 / 3 年；`query_order`：所有角色 / 只读 / 无上限 / 否 / P3 / 90 天。[第 030 讲](/mcp/authorization)的三层权限、[第 031 讲](/mcp/build-mcp-server)的 Server 四件套、[第 076 讲](/deep/skill-lifecycle)的技能版本记录，最终都要能在这张表里查到对应行。
 
 审计日志本身也要受控：按租户隔离、字段级脱敏（starter/`trace.mjs` 的 redact）、带 `run_id` 与版本、留存到期可删除。能读 Trace 的人往往能看到比最终答案更多的信息，所以「日志权限」要单独列一类，不能沿用普通查看权限。
 
@@ -65,7 +65,7 @@ if (call.args.amount > MATRIX[call.name].maxAmount) return fail('NEEDS_APPROVAL'
 
 ① 删除请求：用户要求删除后，长期记忆、产物、审计里的对应字段都不可再被召回（tombstone 生效）。② 留存：超过 `retentionDays` 的记录确实不可查询，且删除动作本身有记录。③ 越权：用 viewer 身份遍历所有写工具，全部返回 `FORBIDDEN` 且每条都有审计记录。
 
-三条都要自动化跑，不能只写在制度文档里。第 099 讲的 CI 门禁、第 103 讲的 SLO 告警，都会引用这三条的结果；人工签字只能证明「当时看过」，自动断言才能证明「半年后仍然成立」。
+三条都要自动化跑，不能只写在制度文档里。[第 099 讲](/production/trace-regression)的 CI 门禁、[第 103 讲](/production/reliability)的 SLO 告警，都会引用这三条的结果；人工签字只能证明「当时看过」，自动断言才能证明「半年后仍然成立」。
 
 <Quiz no="S-101" q="审计日志最不该具备的性质是？" :options='["可查询","可被 Agent 修改","带 run_id","带身份与版本"]' answer="1" explain="审计是可信证据，必须与执行主体隔离，且不可被被审计对象写入。" />
 

@@ -7,7 +7,7 @@ description: 能追踪 createAgent 从参数到可执行图的构建链路
 
 # 第 060 讲 · createAgent：状态构建与图编译
 
-> createAgent 并不神秘：它把模型、工具、提示词、状态 schema 与中间件编译成一张状态图。
+> `createAgent` 并不神秘：它把模型、工具、提示词、状态 schema 与中间件编译成一张状态图。
 
 <ArchBlueprint title="构建链路" :layers='[{"name":"输入","note":"声明式配置","protocol":"AgentOptions","items":[{"label":"model","sub":"模型实例","detail":"由配置创建，可注入 baseURL","tone":"blue"},{"label":"tools","sub":"带 schema","detail":"注册为可调用节点","tone":"purple"},{"label":"systemPrompt","sub":"静态或函数","detail":"可依赖当前 state 动态生成","tone":"green"}]},{"name":"编译","note":"生成图","protocol":"StateGraph","items":[{"label":"State schema","sub":"messages + 自定义字段","detail":"定义 reducer 如何合并消息","tone":"orange"},{"label":"middleware","sub":"包装节点","detail":"在模型调用前后插入钩子","tone":"gray"}]},{"name":"产物","note":"可执行","items":[{"label":"compiled graph","sub":"invoke / stream","detail":"带 checkpointer 时可断点恢复","tone":"brand"}]}]' caption="点击模块查看它在构建期的作用" />
 
@@ -27,9 +27,9 @@ middleware 在构建期被包装到模型节点前后，决定日志、限额、
 
 构建产物最好能导出成图描述并存档：每次发布比较两份图，就能看出是新增节点、改了边还是换了 state 字段。把图描述与提示词版本一起进 CI 对比，比只看代码 diff 更容易发现「悄悄改了终止条件」这类高风险变更。
 
-## create_agent 从参数到可执行图做了什么
+## `create_agent` 从参数到可执行图做了什么
 
-调用形如 `create_agent({ model, tools, systemPrompt, checkpointer, middleware })`，内部大致做四件事：把 `systemPrompt` 与工具声明规范化成一组节点配置、给每个工具生成对应的执行节点、按「模型节点 → 条件边 → 工具节点 → 回到模型节点」连边、最后 compile 成可 invoke 的图。理解这四步，就能把「框架帮我做了什么」逐条对回第 041 讲的循环骨架。
+调用形如 `create_agent({ model, tools, systemPrompt, checkpointer, middleware })`，内部大致做四件事：把 `systemPrompt` 与工具声明规范化成一组节点配置、给每个工具生成对应的执行节点、按「模型节点 → 条件边 → 工具节点 → 回到模型节点」连边、最后 compile 成可 invoke 的图。理解这四步，就能把「框架帮我做了什么」逐条对回[第 041 讲](/runtime/react-loop)的循环骨架。
 
 排错时先确认「图是不是按预期编译的」，再看「这次输入走了哪条路径」，顺序反了会把结构问题误判成模型问题。可操作的检查：打印编译后的节点列表与边列表，确认工具名都在、条件边的终止分支存在；然后再用固定脚本跑一次 invoke 看实际流转。
 
@@ -42,13 +42,13 @@ const out = await agent.invoke({ messages }, { configurable: { thread_id } })
 // 与自研 Runtime 对照：examples/atlas/runtime.mjs 的六处确定性保证是否都还在
 ```
 
-> `thread_id` 传进 configurable，是第 050 讲检查点在框架侧的落法。
+> `thread_id` 传进 configurable，是[第 050 讲](/memory/checkpointer)检查点在框架侧的落法。
 
 ## 状态构建里最容易漏的两项
 
-一是身份与租户：不要把 `tenantId` 放进模型可见的 state 让模型有机会改写，应由服务端在执行工具时注入（第 030 讲）。二是预算：框架的默认循环往往有 `recursion_limit` 一类的上限，但它只管步数，不管 Token 与金额，也不管第 045 讲的重复动作检测；这些要用中间件或自定义节点补上。
+一是身份与租户：不要把 `tenantId` 放进模型可见的 state 让模型有机会改写，应由服务端在执行工具时注入（[第 030 讲](/mcp/authorization)）。二是预算：框架的默认循环往往有 `recursion_limit` 一类的上限，但它只管步数，不管 Token 与金额，也不管[第 045 讲](/runtime/budget)的重复动作检测；这些要用中间件或自定义节点补上。
 
-把框架默认参数当成「起步值」而不是「安全保证」。第 062 讲的 Middleware 正是补这些横切逻辑的插入点；第 080 讲会写一个同时做围栏与计量的中间件，并用它产出可归因的成本报告。
+把框架默认参数当成「起步值」而不是「安全保证」。[第 062 讲](/frameworks/middleware)的 Middleware 正是补这些横切逻辑的插入点；[第 080 讲](/deep/middleware-guard)会写一个同时做围栏与计量的中间件，并用它产出可归因的成本报告。
 
 <Quiz no="S-060" q="想让 Agent 在每步都带上 `tenant_id` 做权限判断，最合理的做法是？" :options='["在 system 提示词里反复强调","注入 state 字段并在工具节点校验","让模型在长上下文里自己记住","在工具 description 里写清楚"]' answer="1" explain="身份属于确定性状态，必须由应用注入 state，不能交给模型记忆或提示词。" />
 
@@ -62,7 +62,7 @@ const out = await agent.invoke({ messages }, { configurable: { thread_id } })
 | state schema | 节点间的数据契约 | 字段如何合并 |
 | middleware | 包装后的钩子 | 调用前后执行 |
 
-**createAgent 的 state schema（示意）**
+**`createAgent` 的 state schema（示意）**
 
 ```ts
 const State = Annotation.Root({

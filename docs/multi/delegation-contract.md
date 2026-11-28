@@ -17,7 +17,7 @@ goal 只说「生成第 3 章正文」还不够：inputs 要给出大纲的 URI 
 
 `done_when` 是最容易被漏、却决定能否验收的一项：「schema 校验通过且 `citations.length` >= 3」是程序可判定的；「写得通顺」不是。budget 给 `maxSteps` 与 `maxTokens`，防止子任务把整轮预算吃光。
 
-回传的是产物路径 + 契约校验结果，主 Agent 再送 Reviewer 复验，不直接采信。这套结构和第 069 讲的 Artifact 契约是同一套思想，只是从「文件」推广到「跨 Agent 交付」。
+回传的是产物路径 + 契约校验结果，主 Agent 再送 Reviewer 复验，不直接采信。这套结构和[第 069 讲](/workflow/redo-version)的 Artifact 契约是同一套思想，只是从「文件」推广到「跨 Agent 交付」。
 
 契约还要定义「超时与部分产物」：子任务超时后是丢弃已生成的部分，还是标记为 draft 交回主 Agent？不写清楚，主 Agent 可能把半截产物当完整结果继续用。把超时策略写进 output 契约，并在 Trace 里记录是否存在部分产物。
 
@@ -25,7 +25,7 @@ goal 只说「生成第 3 章正文」还不够：inputs 要给出大纲的 URI 
 
 一条可执行的委派至少六项：goal（一句话目标）、inputs（允许的产物引用）、`allowed_tools`、`output_schema`、`done_when`（可判定的完成判据）、forbidden（禁止动作与禁止访问的数据）。只写 goal 的委派，等于让子 Agent 自由发挥——它会自己去查别的资料、用未授权工具、返回一段散文而不是结构化产物。
 
-委派方只持有任务状态与版本号，不碰子产物内容；每轮返工的 issues 和版本变化都作为独立事件落进 Trace。若主 Agent 顺手把子 Agent 的输出「润色」一遍，产物的 `produced_by` 就失真了，第 069 讲的 `input_refs` 与第 093 讲的数字追溯也跟着失效。
+委派方只持有任务状态与版本号，不碰子产物内容；每轮返工的 issues 和版本变化都作为独立事件落进 Trace。若主 Agent 顺手把子 Agent 的输出「润色」一遍，产物的 `produced_by` 就失真了，[第 069 讲](/workflow/redo-version)的 `input_refs` 与[第 093 讲](/multimodal/evidence-chart)的数字追溯也跟着失效。
 
 **一份带禁止项的委派契约**
 
@@ -52,19 +52,19 @@ goal 只说「生成第 3 章正文」还不够：inputs 要给出大纲的 URI 
 }
 ```
 
-> forbidden 要在子 Agent 的 `toolsList` 与 execute 两层同时生效，见第 030 讲。
+> forbidden 要在子 Agent 的 `toolsList` 与 execute 两层同时生效，见[第 030 讲](/mcp/authorization)。
 
 ## 产物契约让子 Agent 无法含糊交差
 
 `output_schema` 要具体到字段与类型：{ findings:[`{claim, evidence_ref, computed_value}`], confidence, missing[] }。收件时先做 schema 校验，不合格直接返回 `STRUCTURED_ERROR` 并附上是哪个字段不合规，而不是把一段自由文本交给主 Agent 去「理解」。
 
-一个真实故障：子 Agent 返回了「同比大概增长了两成」，主 Agent 把它当成 20% 继续写进报告，最后数字对不上。加上 `computed_value` 为必填 number 之后，这类含糊输出在收件时就被拒了。第 012 讲的 schema 校验在这里从模型输出扩展到了 Agent 间通信。
+一个真实故障：子 Agent 返回了「同比大概增长了两成」，主 Agent 把它当成 20% 继续写进报告，最后数字对不上。加上 `computed_value` 为必填 number 之后，这类含糊输出在收件时就被拒了。[第 012 讲](/llm/structured-output)的 schema 校验在这里从模型输出扩展到了 Agent 间通信。
 
 ## 一次委派被 schema 拒收的完整轨迹
 
 子 Agent 第一次返回：「我查了订单，看起来已经发货了，金额大概三百多。」收件方按 `output_schema` 校验，发现缺 findings 数组、缺 `evidence_ref`、`computed_value` 不是 number，返回 `STRUCTURED_ERROR` 并附上三个具体字段名。子 Agent 第二次定向补齐，返回结构化对象并通过校验。
 
-这个过程里主 Agent 一次都没有「理解」那段散文，也没有替它润色。两类收益同时出现：产物 `produced_by` 保持真实，第 093 讲的数字追溯才有意义；错误回注是结构化的，第 047 讲能按 code 选恢复动作。若主 Agent 好心把散文改写成结论，这两条都会失效，而且错误会被带进最终报告。
+这个过程里主 Agent 一次都没有「理解」那段散文，也没有替它润色。两类收益同时出现：产物 `produced_by` 保持真实，[第 093 讲](/multimodal/evidence-chart)的数字追溯才有意义；错误回注是结构化的，[第 047 讲](/runtime/failure-recovery)能按 code 选恢复动作。若主 Agent 好心把散文改写成结论，这两条都会失效，而且错误会被带进最终报告。
 
 **收件校验只回字段名，不回主观评价**
 

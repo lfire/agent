@@ -25,7 +25,7 @@ description: 交付一个带权限、限流、审计与结构化错误的 MCP Se
 
 只把函数包成 `tools/call` 还不够。权限：每个工具带 scope，执行时复验；限流：按 session 与工具分别计数，例如 `query_order` 120 QPS、refund 5 QPS，超限返回 `RESOURCE_EXHAUSTED` 并带 `retryAfter`；审计：记录 `session_id`、工具名、参数脱敏、结果码、耗时，密钥类字段一律打码（starter/`trace.mjs` 的 `redact()` 就是这个逻辑）；结构化错误：统一 `fail(code, message, retryable)` 形状，别把堆栈原文回给模型。
 
-再加一条容易忘的：入参大小上限。文档类工具若允许无限长文本，一条 10MB 的参数就能把上下文窗口和日志一起打爆。第 022 讲的 `TOO_LARGE`、第 013 讲的预算表，在 Server 边界上同样适用。
+再加一条容易忘的：入参大小上限。文档类工具若允许无限长文本，一条 10MB 的参数就能把上下文窗口和日志一起打爆。[第 022 讲](/tools/tool-errors)的 `TOO_LARGE`、[第 013 讲](/llm/context-budget)的预算表，在 Server 边界上同样适用。
 
 **请求入口的四道拦截**
 
@@ -44,17 +44,17 @@ async function handle(req, ctx) {
 }
 ```
 
-> finally 里写审计，保证失败请求也留痕；这是第 101 讲合规要求的最小实现。
+> finally 里写审计，保证失败请求也留痕；这是[第 101 讲](/production/compliance)合规要求的最小实现。
 
 ## 四组断言验证它真的可控
 
 第一组：用 viewer 身份调 refund → `FORBIDDEN`，且 audit 有一条拦截记录。第二组：连续发 6 次 refund（限流 5 QPS）→ 第 6 次 `RESOURCE_EXHAUSTED` 且 retryable:true。第三组：传 100KB 文本 → `TOO_LARGE`，Server 内存无明显上涨。第四组：参数里带 `api_key` 字段 → 审计日志里该字段为 ***，而不是明文。
 
-这四组就是第 032 讲健康检查、第 100 讲红队、第 101 讲合规的共同底座。写完 Server 先跑这四组，再去接真实业务工具；顺序反了，会花大量时间在「到底是被限流了还是权限配错了」上。
+这四组就是[第 032 讲](/mcp/multi-mcp-governance)健康检查、[第 100 讲](/production/redteam)红队、[第 101 讲](/production/compliance)合规的共同底座。写完 Server 先跑这四组，再去接真实业务工具；顺序反了，会花大量时间在「到底是被限流了还是权限配错了」上。
 
 <Callout type="note" title="缩写速记：AST" text="AST = 抽象语法树。把 SQL 解析成树之后才能可靠判断「是不是只读」；用字符串 `startsWith` 判断会被注释和多语句绕过。" />
 
-<StepBox title="分层实现" :steps='[{"title":"1 · 能力清单","body":"tools: read_file / sql_query / http_get；resources: schema://tables","tip":"清单按租户过滤，写操作单独授权"},{"title":"2 · 校验层","body":"路径前缀、SQL 只读解析、域名白名单","tip":"SQL 用 AST 判断，别用字符串 startsWith"},{"title":"3 · 执行层","body":"超时、返回行数上限、结果截断提示","tip":"超长结果直接撑爆上下文"},{"title":"4 · 审计层","body":"记录 identity、tool、参数摘要、耗时、结果状态","tip":"审计与业务日志分开，便于合规取证"}]' />
+<StepBox title="分层实现" :steps='[{"title":"1 · 能力清单","body":"tools: read_file / sql_query / http_get；resources: schema://tables","tip":"清单按租户过滤，写操作单独授权"},{"title":"2 · 校验层","body":"路径前缀、SQL 只读解析、域名白名单","tip":"SQL 用 AST 判断，别用字符串 `startsWith`"},{"title":"3 · 执行层","body":"超时、返回行数上限、结果截断提示","tip":"超长结果直接撑爆上下文"},{"title":"4 · 审计层","body":"记录 identity、tool、参数摘要、耗时、结果状态","tip":"审计与业务日志分开，便于合规取证"}]' />
 
 **只读 SQL 的第一道闸门**
 

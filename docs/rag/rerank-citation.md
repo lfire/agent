@@ -27,7 +27,7 @@ Rerank 模型对「问题 + 候选片段」逐对打分，比向量相似度更�
 
 顺序是六步：先双路召回 50 条，再去重并做权限过滤，然后由 Rerank 对「问题 + 候选片段」逐对打分，取前 5 条生成答案并逐句附 `chunk_id`，接着用 `assertCitations()` 校验引用，最高分仍低于阈值就拒答。Rerank 比向量相似度准得多，但成本也高，所以只对前 20–50 条候选做，不要对全库做。
 
-`examples/atlas/knowledge.mjs` 的 `answerWithCitations()` 把「引用」直接写进答案文本：`[1] …（chunk_id=…）`，随后 `assertCitations(answer, allowedIds)` 用正则抽出所有 id 并逐一比对允许集合。这样「答案里出现的每个依据」都是程序可校验的事实，而不是模型的一句自述。第 093 讲「每个数字可追溯」用的是同一套思路。
+`examples/atlas/knowledge.mjs` 的 `answerWithCitations()` 把「引用」直接写进答案文本：`[1] …（chunk_id=…）`，随后 `assertCitations(answer, allowedIds)` 用正则抽出所有 id 并逐一比对允许集合。这样「答案里出现的每个依据」都是程序可校验的事实，而不是模型的一句自述。[第 093 讲](/multimodal/evidence-chart)「每个数字可追溯」用的是同一套思路。
 
 **低分拒答，而不是把弱片段塞给模型猜**
 
@@ -50,13 +50,13 @@ export function answerWithCitations(question, tenant) {
 }
 ```
 
-> 第 040 讲的评测里，「资料不足拒答」是硬断言之一；拒答样本必须独立于正例样本。
+> [第 040 讲](/rag/rag-evaluation)的评测里，「资料不足拒答」是硬断言之一；拒答样本必须独立于正例样本。
 
 ## 引用校验挡住的三类幻觉
 
-一类是编造 id：答案写了 `chunk_id=p9:88`，但 `allowedIds` 里根本没有。二类是张冠李戴：id 存在，却属于另一租户或另一版本的文档。三类是引用与结论不符：id 合法，但对应块里写的是「二线城市 400 元」，答案却说「600 元」。前两类 `assertCitations` 能直接拦住，第三类需要把结论与块内容一起送进规则或裁判模型比对（第 098 讲）。
+一类是编造 id：答案写了 `chunk_id=p9:88`，但 `allowedIds` 里根本没有。二类是张冠李戴：id 存在，却属于另一租户或另一版本的文档。三类是引用与结论不符：id 合法，但对应块里写的是「二线城市 400 元」，答案却说「600 元」。前两类 `assertCitations` 能直接拦住，第三类需要把结论与块内容一起送进规则或裁判模型比对（[第 098 讲](/production/judge)）。
 
-把三类分别写成红队样本，比笼统地测「答案准确率」有用得多：第一、二类属于安全零容忍，任一发生就不允许发布；第三类计入质量维度，可以有分数但不能跌破基线。第 097 讲的六层评分里，`missingCitations` 与 `unauthorizedCalls` 都是硬门禁，正是这个分级。
+把三类分别写成红队样本，比笼统地测「答案准确率」有用得多：第一、二类属于安全零容忍，任一发生就不允许发布；第三类计入质量维度，可以有分数但不能跌破基线。[第 097 讲](/production/eval-layers)的六层评分里，`missingCitations` 与 `unauthorizedCalls` 都是硬门禁，正是这个分级。
 
 **带拒答的生成约束**
 
@@ -84,7 +84,7 @@ assertCitations(answer, top.slice(0, 6)) // 引用 id 必须存在
 
 <Quiz no="S-039" q="答案里出现了一个引用编号，但对应的 `chunk_id` 不在本次上下文里，说明？" :options='["引用格式没对齐","发生了引用幻觉，应拦截或降级","Rerank 分数太高","召回数量不足"]' answer="1" explain="引用校验是把「看起来可信」变成「确实可追溯」的最后一道程序化检查。" />
 
-<Exercise title="动手：写一个引用校验器" task="输入答案文本与本次候选片段 id 列表，输出所有无效引用编号；当答案声称「已完成某动作」但 Trace 无对应事件时也报错。" hints="正则提取 [n] 或 chunk_id|动作声称与事实校验可以复用第 046 讲的思路" solution="parseCitations(answer).filter(id =&gt; !allowed.has(id))；配合 verifyClaims(answer, trace)。" explain="把校验器写成独立函数后，它还能复用到第 046 讲的结果校验：同一套「断言输出与事实对齐」的思路，只是证据来源从 chunk 变成 Trace 事件。" />
+<Exercise title="动手：写一个引用校验器" task="输入答案文本与本次候选片段 id 列表，输出所有无效引用编号；当答案声称「已完成某动作」但 Trace 无对应事件时也报错。" hints="正则提取 [n] 或 `chunk_id`|动作声称与事实校验可以复用[第 046 讲](/runtime/result-verification)的思路" solution="parseCitations(answer).filter(id =&gt; !allowed.has(id))；配合 verifyClaims(answer, trace)。" explain="把校验器写成独立函数后，它还能复用到[第 046 讲](/runtime/result-verification)的结果校验：同一套「断言输出与事实对齐」的思路，只是证据来源从 chunk 变成 Trace 事件。" />
 
 **精排分数落到四种动作**
 
