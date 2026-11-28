@@ -7,7 +7,8 @@
 const contract = {
   task_id: 't3', goal: '生成第 3 章正文',
   inputs: [{ uri: 'ws://runs/r1/out/outline.md', version: 2 }],
-  output: { type: 'markdown', schema: { required: ['title', 'body', 'citations'] }, maxChars: 4000 },
+  output: { type: 'markdown', schema: { required: ['title', 'body', 'citations'] },
+    maxChars: 4000 },
   constraints: ['不得修改其它章节', '不得访问外部网络', '每个结论带引用'],
   done_when: 'schema 校验通过且 citations.length >= 3',
   budget: { maxSteps: 6, maxTokens: 12000 }

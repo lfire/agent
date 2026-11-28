@@ -21,11 +21,11 @@ needs-input 状态的具体载荷：`{ task_id: 't-9', state: 'input-required', 
 
 ## 一对 A2A 端点的最小交互
 
-Client 先取 Agent Card 确认能力与鉴权方式，再发 tasks/send 带 message 与 taskId；Server 立即回 submitted，随后异步推进并推送 STATE_DELTA；若需要补充材料，把状态置为 input-required 并在 Message 里说明缺什么；完成后产出 Artifact 并置 completed。Client 侧始终以 taskId 轮询或订阅事件，不假设一次请求就能拿到结果。
+Client 先取 Agent Card 确认能力与鉴权方式，再发 tasks/send 带 message 与 `taskId`；Server 立即回 submitted，随后异步推进并推送 `STATE_DELTA`；若需要补充材料，把状态置为 input-required 并在 Message 里说明缺什么；完成后产出 Artifact 并置 completed。Client 侧始终以 `taskId` 轮询或订阅事件，不假设一次请求就能拿到结果。
 
-鉴权与失败是两个重点：Bearer Token 要按 Agent Card 声明的 scope 收窄，服务端每次请求都复验（第 030 讲同款）；超时不能盲目重发 tasks/send，要用同一个 taskId 先查状态——否则对方可能已经开工，重复提交会生成两份任务、两份账单。
+鉴权与失败是两个重点：Bearer Token 要按 Agent Card 声明的 scope 收窄，服务端每次请求都复验（第 030 讲同款）；超时不能盲目重发 tasks/send，要用同一个 `taskId` 先查状态——否则对方可能已经开工，重复提交会生成两份任务、两份账单。
 
-**重连后按 taskId 查状态，而不是重发任务**
+**重连后按 `taskId` 查状态，而不是重发任务**
 
 ```js
 const prev = await client.getTask(taskId)
@@ -39,7 +39,7 @@ return await client.sendTask(taskId, message)
 
 ## 远程执行失败时保留哪些证据
 
-四元组：taskId、sessionId、event step 游标、以及每个 Artifact 的版本。缺 taskId，无法向对方追责或查询；缺游标，断线后无法 replay(from)；缺版本，对方重做一版后本地还在展示旧的。examples/atlas/events.mjs 的 replay(from) 与 summary() 就是为这三项服务的。
+四元组：`taskId`、`sessionId`、event step 游标、以及每个 Artifact 的版本。缺 `taskId`，无法向对方追责或查询；缺游标，断线后无法 `replay(from)`；缺版本，对方重做一版后本地还在展示旧的。`examples/atlas/events.mjs` 的 `replay(from)` 与 `summary()` 就是为这三项服务的。
 
 跨组织时还要约定「失败的语义」：failed 是终态且不可自动重启，canceled 是调用方主动取消，input-required 是等待而非失败。把三者混成一个 `error`，前端会反复重试一个已经被对方判定失败的任务。
 
@@ -71,7 +71,7 @@ class ReportExecutor {
 
 | 方 | 必须做 | 禁止 |
 | --- | --- | --- |
-| Client | 带契约与鉴权、按 task_id 补偿事件 | 断线就重新提交任务 |
+| Client | 带契约与鉴权、按 `task_id` 补偿事件 | 断线就重新提交任务 |
 | Server | 发布状态与工件、不回传内部消息 | 把 messages 当工件 |
 | 双方 | 记录时间戳与触发者 | 共享内部状态 |
 

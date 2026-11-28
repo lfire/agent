@@ -4,7 +4,8 @@
 //   零密钥起步：node examples/starter/run.mjs --stub
 // 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
 
-for await (const [mode, chunk] of await graph.stream(input, { streamMode: ['updates', 'messages'] })) {
+for await (const [mode, chunk] of await graph.stream(input, { streamMode: ['updates',
+  'messages'] })) {
   if (mode === 'messages') renderToken(chunk);        // 逐 Token 输出
   if (mode === 'updates') console.log('节点状态更新:', Object.keys(chunk));
 }

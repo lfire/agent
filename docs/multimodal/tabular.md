@@ -21,7 +21,7 @@ description: 能把结构化文件变成可计算的 DataFrame，并在分析前
 
 报告交给模型的用途是「决定分析策略」，不是让它自己算。真实计算始终在 pandas / SQL 里完成，模型的输出只是一个策略选择。
 
-一份质量报告的具体输出可以很朴素：{ rows: 12480, columns: { amount: { dtype: 'float64', missing: 0.12, unique: 934 }, channel: { dtype: 'object', missing: 0, unique: 4 } }, duplicate_rows: 37, date_range: ['2026-07-01','2026-09-30'] }。模型拿到这份结构后只需决定「缺失怎么处理、按哪个维度分组」，不需要也不应该自己数行数。
+一份质量报告的具体输出可以很朴素：{ rows: 12480, columns: { amount: `{ dtype: 'float64', missing: 0.12, unique: 934 }`, channel: `{ dtype: 'object', missing: 0, unique: 4 }` }, `duplicate_rows`: 37, `date_range`: ['2026-07-01','2026-09-30'] }。模型拿到这份结构后只需决定「缺失怎么处理、按哪个维度分组」，不需要也不应该自己数行数。
 
 报告还要记录生成它的代码版本与时间：同一份 CSV 用不同解析选项（例如是否把「—」当缺失）会得到完全不同的 missing 率。把解析配置写进报告头，跨次比较才有意义。
 
@@ -40,7 +40,8 @@ for (const [i, r] of raw.entries()) {
   if (!Number.isFinite(amount)) { rejects.push({ line: i + 2, reason: 'AMOUNT_NAN' }); continue }
   rows.push({ ...r, amount })
 }
-if (rejects.length) report.warn({ parsed: rows.length, rejects: rejects.length, sample: rejects.slice(0, 3) })
+if (rejects.length) report.warn({ parsed: rows.length, rejects: rejects.length,
+  sample: rejects.slice(0, 3) })
 ```
 
 > 「静默跳过」是数据分析里最危险的行为；拒绝数必须进入产物契约。
@@ -77,8 +78,8 @@ report = {
 | 字段 | 作用 |
 | --- | --- |
 | dtype / missing | 判断列类型与缺失率 |
-| unique / duplicate_rows | 发现枚举异常与重复 |
-| date_range | 确认统计口径的时间边界 |
+| unique / `duplicate_rows` | 发现枚举异常与重复 |
+| `date_range` | 确认统计口径的时间边界 |
 | 单位一致性 | 防止金额列混用币种 |
 
 **质量报告字段与它防住的错误**
@@ -86,8 +87,8 @@ report = {
 | 字段 | 防住什么 | 发现异常后 |
 | --- | --- | --- |
 | dtype / missing | 类型误读、缺失偏差 | 先问用户口径 |
-| unique / duplicate_rows | 枚举异常、重复计数 | 去重或标注 |
-| date_range | 统计周期错位 | 确认时间边界 |
+| unique / `duplicate_rows` | 枚举异常、重复计数 | 去重或标注 |
+| `date_range` | 统计周期错位 | 确认时间边界 |
 | 单位一致性 | 币种混用 | 统一换算 |
 
 <Quiz no="S-090-B" q="CSV 里某金额列 12% 为空，第一步应该？" :options='["直接算平均并说明可能有误差","把缺失模式与口径写进质量报告，向用户确认处理策略","删除所有空行","让模型补一个合理值"]' answer="1" explain="缺失本身是业务信息；擅自填充或删除会把口径错误固化进结论。" />

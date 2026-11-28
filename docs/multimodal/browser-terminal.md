@@ -54,7 +54,7 @@ DOM 瘦身的体积对照很直观：一份新闻页原始 HTML 约 210KB，去�
 
 一个典型新闻页原始 HTML 约 480KB，直接塞进上下文约 12 万 Token，既不经济也满是导航、脚本与广告。瘦身顺序：去掉 script/style/noscript → 按语义标签保留 main/article/table → 合并重复空白 → 表格转 Markdown → 长列表截断并标注「已省略 N 项」。同一页面处理后常能压到 8–15KB，约 2,000–4,000 Token。
 
-瘦身的边界要写清：不能把「金额」「日期」「免责声明」一起删掉。做法是按内容类型设保留规则（表格与正文全留、导航与页脚全删），并在产物里记录 removed_blocks 数量与 checksum，让第 093 讲的可追溯性延伸到外部网页。
+瘦身的边界要写清：不能把「金额」「日期」「免责声明」一起删掉。做法是按内容类型设保留规则（表格与正文全留、导航与页脚全删），并在产物里记录 `removed_blocks` 数量与 checksum，让第 093 讲的可追溯性延伸到外部网页。
 
 **结构化瘦身，而不是粗暴截断**
 
@@ -64,14 +64,15 @@ $('script, style, noscript, nav, footer, aside').remove()
 const main = $('main, article').first() || $('body')
 const tables = main.find('table').map(toMarkdown)
 const text = main.text().replace(/\s+/g, ' ').trim()
-return { text, tables, removed_blocks: removed, checksum: sha256(text), truncated: text.length > 12000 }
+return { text, tables, removed_blocks: removed, checksum: sha256(text),
+  truncated: text.length > 12000 }
 ```
 
 > truncated 为 true 时必须显式告知模型「内容被截断」，否则它会把局部当整体。
 
 ## 浏览器、终端、文件系统三类工具的共同护栏
 
-浏览器工具：域名白名单、禁止访问内网地址、禁止读取 cookie 与 localStorage、单页超时。终端工具：命令白名单而非 shell 字符串拼接（防注入）、工作目录锁定、无网络、输出限长。文件工具：路径限制在 workspace/<run_id> 下、禁止符号链接逃逸、单文件大小上限。
+浏览器工具：域名白名单、禁止访问内网地址、禁止读取 cookie 与 `localStorage`、单页超时。终端工具：命令白名单而非 shell 字符串拼接（防注入）、工作目录锁定、无网络、输出限长。文件工具：路径限制在 workspace/<`run_id`> 下、禁止符号链接逃逸、单文件大小上限。
 
 三者都要在执行层复验，不能只在工具描述里写「请小心」。第 092 讲的沙箱、第 101 讲的权限矩阵、第 100 讲的红队样本，在这里汇成同一条：**模型提出意图，程序决定是否允许**。
 

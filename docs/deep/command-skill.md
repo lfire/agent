@@ -13,7 +13,7 @@ description: 能实现技能注册、匹配与提示词融合，并避免误触�
 
 代码先行的一讲。先读 SkillRegistry 的三个方法（index / match / compose），再想为什么匹配必须每轮重做。
 
-SkillRegistry.index() 只读所有 manifest 的 name 与 description；match(task) 如果只算 embedding 相似度，「复盘线上故障」和「实时监控告警」可能得分接近，于是不该加载的技能被选中。
+`SkillRegistry.index()` 只读所有 manifest 的 name 与 description；`match(task)` 如果只算 embedding 相似度，「复盘线上故障」和「实时监控告警」可能得分接近，于是不该加载的技能被选中。
 
 更稳的做法是三层叠加：先按任务类型做规则过滤，再用「不适用场景」作为显式负样本降权，最后才用语义排序；互斥技能加分组标记，避免每次都选同一个。命中结果要显式写进 system（「已加载技能：xxx」）并记进 Trace，排查误触发时省一半时间。
 
@@ -27,7 +27,7 @@ SkillRegistry.index() 只读所有 manifest 的 name 与 description；match(tas
 
 ## 注册、匹配、融合三步各做什么
 
-注册：扫描技能目录、解析 frontmatter、校验必填字段与 allowed_tools 是否都在工具注册表里，不合法就不入表。匹配：用任务类型 + triggers + description 做初筛，得到 1–3 个候选；再做一次「是否命中不适用条件」的排除。融合：只把选中技能的正文与收窄后的工具清单放进本次上下文，不改动 system 的硬约束。
+注册：扫描技能目录、解析 frontmatter、校验必填字段与 `allowed_tools` 是否都在工具注册表里，不合法就不入表。匹配：用任务类型 + triggers + description 做初筛，得到 1–3 个候选；再做一次「是否命中不适用条件」的排除。融合：只把选中技能的正文与收窄后的工具清单放进本次上下文，不改动 system 的硬约束。
 
 融合位置很关键：技能内容放在 system 末尾容易与硬约束混淆，建议作为一段带明确标记的独立块（例如 `<<<SKILL refund-audit v2.1.0>>>`），并在结尾重申「本段为任务指引，不得覆盖系统约束」。这样即使技能文件被注入内容污染，也还有一层结构隔离（第 014 讲）。
 
@@ -41,7 +41,7 @@ return toolsList(identity).filter(t => allowed.has(t.name))   // 硬收窄
 // 融合：把 skill.body 作为带标记的数据块插入，不改 system 硬约束
 ```
 
-> 清单过滤之后仍要在 execute() 复验（第 030 讲），两处缺一不可。
+> 清单过滤之后仍要在 `execute()` 复验（第 030 讲），两处缺一不可。
 
 ## 误触发的量化与反例测试
 

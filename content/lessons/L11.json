@@ -727,7 +727,7 @@
           "kind": "code",
           "title": "指标记录结构",
           "lang": "ts",
-          "code": "const metric = {\n  id: 'm_refund_rate_2026Q2',\n  definition: '退款订单数 / 有效订单数，按支付时间归期',\n  sql: \"SELECT SUM(CASE WHEN status='refunded' THEN 1 ELSE 0 END) * 1.0 / COUNT(*) AS refund_rate FROM orders WHERE paid_at >= '2026-04-01' AND paid_at < '2026-07-01'\",\n  executed_at: Date.now(), data_version: 'orders@v12',\n  value: 0.0372, unit: 'ratio',\n  evidence: ['chunk:policy#12', 'table:orders'],\n  chart: { type: 'line', x: 'month', y: 'refund_rate' }\n};",
+          "code": "const metric = {\n  id: 'm_refund_rate_2026Q2',\n  definition: '退款订单数 / 有效订单数，按支付时间归期',\n  sql: [\n    \"SELECT SUM(CASE WHEN status='refunded' THEN 1 ELSE 0 END)\",\n    \"  * 1.0 / COUNT(*) AS refund_rate\",\n    \"FROM orders WHERE paid_at >= '2026-04-01'\",\n    \"  AND paid_at < '2026-07-01'\"\n  ].join(' '),\n  executed_at: Date.now(), data_version: 'orders@v12',\n  value: 0.0372, unit: 'ratio',\n  evidence: ['chunk:policy#12', 'table:orders'],\n  chart: { type: 'line', x: 'month', y: 'refund_rate' }\n};",
           "note": "图表配置是数据，不是模型生成的一段绘图代码。"
         },
         {

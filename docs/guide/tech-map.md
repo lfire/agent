@@ -15,9 +15,9 @@ description: 能把任意一个 Agent 系统的组件归到五层里，并指出
 
 层与层之间靠契约连接：模型输出的是结构化调用意图，应用校验后才执行；协议暴露的是带 schema 的能力描述；运行时消费的是事件与状态；评测消费的是完整执行轨迹。
 
-现象：客服 Agent 说「已为您退款」，但订单库没有变化。先看模型层：提示词有没有要求它引用真实结果？如果提示词本身允许「根据意图回答」，那答案从一开始就不承诺事实。再看工具层：Trace 里有没有 refund 工具的 tool.call 事件？没有，说明动作根本没发生。
+现象：客服 Agent 说「已为您退款」，但订单库没有变化。先看模型层：提示词有没有要求它引用真实结果？如果提示词本身允许「根据意图回答」，那答案从一开始就不承诺事实。再看工具层：Trace 里有没有 refund 工具的 `tool.call` 事件？没有，说明动作根本没发生。
 
-继续看协议层：工具清单里是否注册了 refund、是否被租户白名单过滤？如果注册了但被拦，应该有 FORBIDDEN 的结构化错误事件。再看运行时层：是否有 verify 环节把「已退款」这类声称与 Trace 事实比对？没有的话，模型可以随意宣告成功。最后看评测层：评测集里有没有「声称与事实一致性」这条断言？没有，这类问题就会一直漏到线上。
+继续看协议层：工具清单里是否注册了 refund、是否被租户白名单过滤？如果注册了但被拦，应该有 `FORBIDDEN` 的结构化错误事件。再看运行时层：是否有 verify 环节把「已退款」这类声称与 Trace 事实比对？没有的话，模型可以随意宣告成功。最后看评测层：评测集里有没有「声称与事实一致性」这条断言？没有，这类问题就会一直漏到线上。
 
 按层走一遍后你会发现，五个层的修复完全不同：改提示词、补工具注册、放开白名单、加校验器、补评测断言。把任何一层当成万能答案，都会让问题换个位置复发。
 
@@ -29,13 +29,13 @@ description: 能把任意一个 Agent 系统的组件归到五层里，并指出
 
 ## 把 Atlas 的九个文件逐个放进五层
 
-模型层：examples/starter/llm.mjs 负责把不同厂商响应规范化成统一 reply。工具与协议层：atlas/tools.mjs 的 register / toolsList / execute，以及 MCP 那几讲补上的能力声明。知识层：atlas/knowledge.mjs 的召回与引用。运行时层：atlas/runtime.mjs 的循环、预算与终止。编排层：atlas/workflow.mjs 与 events.mjs 的任务状态机。评测与治理层：atlas/eval.mjs 的门禁与成本账单。
+模型层：`examples/starter/llm.mjs` 负责把不同厂商响应规范化成统一 reply。工具与协议层：atlas/`tools.mjs` 的 register / `toolsList` / execute，以及 MCP 那几讲补上的能力声明。知识层：atlas/`knowledge.mjs` 的召回与引用。运行时层：atlas/`runtime.mjs` 的循环、预算与终止。编排层：atlas/`workflow.mjs` 与 `events.mjs` 的任务状态机。评测与治理层：atlas/`eval.mjs` 的门禁与成本账单。
 
-层与层之间靠**契约**而不是函数调用耦合：模型层只认 messages 与 tools 声明，不知道工具怎么执行；运行时只认 tool_calls 与结构化结果，不知道工具内部是 SQL 还是 HTTP；编排层只认事件与状态枚举，不关心模型是哪一家。判断一个系统分层是否合格，就看能不能单独替换某一层而不改其余层的代码——把 makeRealLlm 换成 makeStubLlm 就能零成本跑通全链路，正是这个性质的实证。
+层与层之间靠**契约**而不是函数调用耦合：模型层只认 messages 与 tools 声明，不知道工具怎么执行；运行时只认 `tool_calls` 与结构化结果，不知道工具内部是 SQL 还是 HTTP；编排层只认事件与状态枚举，不关心模型是哪一家。判断一个系统分层是否合格，就看能不能单独替换某一层而不改其余层的代码——把 `makeRealLlm` 换成 `makeStubLlm` 就能零成本跑通全链路，正是这个性质的实证。
 
 ## 一次「改模型」事故暴露的层间契约
 
-真实故障：某次把模型从 A 换成 B，B 把 tool_calls[].function.arguments 返回成 JSON 字符串之外的格式，runtime 直接 JSON.parse 抛异常，整个任务 500。根因不是 B 不兼容，而是运行时假设了「厂商响应形状」，把模型层该做的规范化漏到了运行时。正确位置是 llm.mjs：解析失败时把 args 降级为 {} 并带上 PARSE_ERROR 标记，交给工具层做参数校验，而不是让循环崩掉。
+真实故障：某次把模型从 A 换成 B，B 把 `tool_calls`[].function.arguments 返回成 JSON 字符串之外的格式，runtime 直接 `JSON.parse` 抛异常，整个任务 500。根因不是 B 不兼容，而是运行时假设了「厂商响应形状」，把模型层该做的规范化漏到了运行时。正确位置是 `llm.mjs`：解析失败时把 args 降级为 {} 并带上 `PARSE_ERROR` 标记，交给工具层做参数校验，而不是让循环崩掉。
 
 同样的思路适用于每一层：知识层返回空结果时要明确区分「没查到」和「查到了但为空」，否则运行时会把两者都当成「资料不足」；工具层的错误要分类成可恢复与终止，否则运行时不知道该重试还是该收束。后面 022、046、047 讲会反复回到这件事——**每一层给上一层的是一个可判定的契约，不是一段需要猜测的文本**。
 
@@ -48,7 +48,7 @@ catch { args = { __parse_error: true, raw: fn.arguments } }
 // 交给 tools.mjs 的参数校验去拒绝，而不是让 runtime 崩溃
 ```
 
-> examples/starter/llm.mjs 已有这层保护；把它删掉再跑 --stub 就能复现上面那次 500。
+> `examples/starter/llm.mjs` 已有这层保护；把它删掉再跑 --stub 就能复现上面那次 500。
 
 <ArchBlueprint title="Agent 系统五层蓝图" :layers='[{"name":"评测与可观测","note":"贯穿全层","protocol":"Trace / 数据集","items":[{"label":"评测数据集","sub":"可重复任务","detail":"把业务要求变成可回归的测试用例","tone":"green"},{"label":"Trace","sub":"执行轨迹","detail":"记录模型调用、工具参数与状态变化","tone":"blue"}]},{"name":"运行时","note":"循环的控制者","protocol":"事件 / 状态","items":[{"label":"循环与预算","sub":"步数与成本","detail":"决定何时继续、何时停止","tone":"purple"},{"label":"记忆与规划","sub":"状态","detail":"维护任务清单与完成判据","tone":"orange"}]},{"name":"协议层","note":"能力标准化","protocol":"MCP","items":[{"label":"MCP Server","sub":"能力发现","detail":"把工具变成可注册、可授权的服务","tone":"blue"}]},{"name":"工具层","note":"动作真正发生","protocol":"JSON Schema","items":[{"label":"工具执行","sub":"最小权限","detail":"真正访问数据库、文件与外部 API","tone":"green"}]},{"name":"模型层","note":"推理与生成","items":[{"label":"LLM","sub":"Messages","detail":"输入输出都是消息数组与结构化调用意图","tone":"gray"}]}]' caption="点击每个模块查看它的职责；越往下越不确定，越往上越需要确定性保证" />
 
@@ -64,10 +64,10 @@ catch { args = { __parse_error: true, raw: fn.arguments } }
 
 | 契约 | 载体 | 违反后的后果 |
 | --- | --- | --- |
-| 模型 → 应用 | tool_calls + JSON Schema | 参数越界、动作被误执行 |
+| 模型 → 应用 | `tool_calls` + JSON Schema | 参数越界、动作被误执行 |
 | 应用 → 工具 | 白名单 + 身份注入 + 幂等键 | 越权调用、重复副作用 |
 | 工具 → 运行时 | 结构化结果与错误码 | 模型看到堆栈后开始瞎猜 |
-| 运行时 → 评测 | run_id + 步骤事件 | 答案错了无法定位到哪一步 |
+| 运行时 → 评测 | `run_id` + 步骤事件 | 答案错了无法定位到哪一步 |
 
 <CheckList id="concept-check-005" title="能把手头系统归到五层之一" items="能把手头系统归到五层之一|能说出至少两个层间契约|排错时先定位层再动手" />
 

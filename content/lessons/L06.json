@@ -220,7 +220,7 @@
           "kind": "code",
           "title": "四层状态的类型边界",
           "lang": "ts",
-          "code": "type AgentState = { messages: Msg[]; plan: Task[]; budget: Budget; step: number };\ntype ShortTerm = { thread_id: string; history: Msg[] };\ntype LongTerm = { ns: string[]; key: string; value: unknown; source: string; expires_at: number | null };\ntype WorkspaceFile = { uri: string; version: number; status: 'draft' | 'approved' | 'stale' };",
+          "code": "type AgentState = { messages: Msg[]; plan: Task[]; budget: Budget; step: number };\ntype ShortTerm = { thread_id: string; history: Msg[] };\ntype LongTerm = {\n  ns: string[]; key: string; value: unknown;\n  source: string; expires_at: number | null\n};\ntype WorkspaceFile = { uri: string; version: number; status: 'draft' | 'approved' | 'stale' };",
           "note": "把四类状态写成不同类型，能避免「什么都往 messages 里塞」。"
         },
         {

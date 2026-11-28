@@ -7,7 +7,8 @@
 [
   { role: 'system', content: '只使用提供的工具回答，不得编造订单状态。' },
   { role: 'user', content: '订单 9527 发货了吗？' },
-  { role: 'assistant', content: null, tool_calls: [{ id: 'c1', name: 'query_order', args: { id: '9527' } }] },
+  { role: 'assistant', content: null, tool_calls: [{ id: 'c1', name: 'query_order',
+    args: { id: '9527' } }] },
   { role: 'tool', tool_call_id: 'c1', content: '{"status":"shipped"}' },
   { role: 'assistant', content: '已发货。' }
 ]

@@ -61,7 +61,10 @@ node examples/starter/run.mjs
 `examples/atlas/*.mjs` 只有 `export`、没有入口，所以 `node examples/atlas/knowledge.mjs` 什么都不会打印。想看某个函数的真实输出，用 `node --input-type=module -e` 在仓库根目录显式 import：
 
 ```bash
-node --input-type=module -e "import { answerWithCitations } from './examples/atlas/knowledge.mjs'; console.log(answerWithCitations('质量问题 7 日内', 't1').answer)"
+node --input-type=module -e "
+  import { answerWithCitations } from './examples/atlas/knowledge.mjs'
+  console.log(answerWithCitations('质量问题 7 日内', 't1').answer)
+"
 ```
 
 预期输出是一行带引用的答案：

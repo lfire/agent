@@ -17,19 +17,19 @@ Reviewer 的输出应该是 { passed, issues[], severity, evidence }，而不是
 
 Reviewer 的输出应是 { passed, issues[], severity, evidence }，每条 issue 映射到契约条款。子任务只带驳回项做定向返工，不重写全文——驳回理由越具体，成本越低；「再改好一点」只会带来随机重写。
 
-循环要有三个出口：review.passed 直接收活；sameIssues(issues, lastIssues) 说明连续两轮没有新证据，升级人工并附上两轮记录；达到 MAX_REWORK 也升级。继续第三轮通常只是烧钱。
+循环要有三个出口：`review.passed` 直接收活；`sameIssues(issues, lastIssues)` 说明连续两轮没有新证据，升级人工并附上两轮记录；达到 `MAX_REWORK` 也升级。继续第三轮通常只是烧钱。
 
 主 Agent 只维护任务状态，不亲自重写子产物，避免角色混淆；每轮返工的 issues 与产物版本都写进 Trace，才能统计「哪类问题在反复出现」。
 
-issues 还要带证据引用：只说「引用缺失」不够，要指明哪个结论缺哪条 chunk_id。带证据的驳回才能定向返工；否则子任务只能全文重写，返工成本与随机性都会上升。把 evidence 字段设为必填，缺证据的驳回视为无效。
+issues 还要带证据引用：只说「引用缺失」不够，要指明哪个结论缺哪条 `chunk_id`。带证据的驳回才能定向返工；否则子任务只能全文重写，返工成本与随机性都会上升。把 evidence 字段设为必填，缺证据的驳回视为无效。
 
 一个具体失败：Reviewer 连着两轮都写「再改好一点」，子任务每次全文重写，返工预算烧完仍没通过。没有可执行 issues 与无进展检测，返工循环就是随机漫步。
 
 ## 返工循环要有驳回理由和次数上限
 
-Reviewer 不该只说「不合格」。驳回必须带结构化 issues：[{ field:'evidence_ref', reason:'引用指向不存在的 chunk', severity:'blocking' }]，子 Agent 才能定向修改。同时要有 maxRework（例如 2 次）与 onOverflow（转人工），否则两个 Agent 会围绕同一处分歧无限往返。
+Reviewer 不该只说「不合格」。驳回必须带结构化 issues：[`{ field:'evidence_ref', reason:'引用指向不存在的 chunk', severity:'blocking' }`]，子 Agent 才能定向修改。同时要有 `maxRework`（例如 2 次）与 `onOverflow`（转人工），否则两个 Agent 会围绕同一处分歧无限往返。
 
-Reviewer 只回 issues 与版本号，执行方据此定向修改；每轮生成新版本，旧版保留供差异比对。第 044 讲的 Plan State、第 069 讲的产物契约，在这里变成「返工状态机」：pending → submitted → rejected(v) → resubmitted(v+1) → approved。
+Reviewer 只回 issues 与版本号，执行方据此定向修改；每轮生成新版本，旧版保留供差异比对。第 044 讲的 Plan State、第 069 讲的产物契约，在这里变成「返工状态机」：pending → submitted → `rejected(v)` → `resubmitted(v+1)` → approved。
 
 **带次数上限的返工状态机**
 
@@ -51,9 +51,9 @@ function review(artifact, issues, attempt) {
 
 ## 返工次数设成 1 / 2 / 3 轮的成本对照
 
-用 30 条带缺陷的产物做实验：maxRework=1 时 21 条通过、平均 1.4 次调用、成本最低但有 9 条转人工；=2 时 28 条通过、平均 2.1 次调用；=3 时 29 条通过、平均 3.3 次调用，多出来的那一轮几乎全是重复同样的分歧。结论是 2 轮附近出现明显拐点，第 3 轮的边际收益不足 4%，成本却涨约 57%。
+用 30 条带缺陷的产物做实验：`maxRework`=1 时 21 条通过、平均 1.4 次调用、成本最低但有 9 条转人工；=2 时 28 条通过、平均 2.1 次调用；=3 时 29 条通过、平均 3.3 次调用，多出来的那一轮几乎全是重复同样的分歧。结论是 2 轮附近出现明显拐点，第 3 轮的边际收益不足 4%，成本却涨约 57%。
 
-这个数字不是通用常数，方法才是：用固定样本扫 maxRework，同时记录通过率、平均调用次数与「连续两轮 issues 相同」的比例。第三项高，说明返工已经变成互相踢皮球，该升级人工而不是继续加轮次。
+这个数字不是通用常数，方法才是：用固定样本扫 `maxRework`，同时记录通过率、平均调用次数与「连续两轮 issues 相同」的比例。第三项高，说明返工已经变成互相踢皮球，该升级人工而不是继续加轮次。
 
 **识别「原地打转」的返工**
 
@@ -91,7 +91,7 @@ return escalate({ reason: 'REWORK_LIMIT' });
 | --- | --- | --- |
 | passed = true | Reviewer | 收活 |
 | issues 与上一轮相同 | 比较器 | 升级人工 |
-| 轮次达上限 | 计数器 | 升级并标 REWORK_LIMIT |
+| 轮次达上限 | 计数器 | 升级并标 `REWORK_LIMIT` |
 | issues 不可执行 | 格式校验 | 视为无效驳回，要求补证据 |
 
 <Quiz no="S-083-B" q="Reviewer 给出「再改好一点」这类评语，最该怎么处理？" :options='["原样转给子 Agent","视为无效驳回，要求映射到契约条款与具体证据","直接通过","提高返工上限"]' answer="1" explain="不可执行的驳回理由只会带来随机重写；结构化 issues 才能驱动定向返工与进度判断。" />

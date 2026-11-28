@@ -15,7 +15,7 @@ L7 看懂了框架，但任务一跨天、要等人审批，单次请求就不�
 
 这一讲从对照表开始。先自己判断手上的需求更像左边还是右边，再往下读三个信号。
 
-一次请求只有 input、output、耗时。业务对象（比如「一份 30 页演示文稿」）要多出：project_id、当前状态（draft / awaiting_approval / generating / exported / failed）、负责人与审批人、每页产物的版本、run_id、预算、以及最后心跳时间。
+一次请求只有 input、output、耗时。业务对象（比如「一份 30 页演示文稿」）要多出：`project_id`、当前状态（draft / `awaiting_approval` / generating / exported / failed）、负责人与审批人、每页产物的版本、`run_id`、预算、以及最后心跳时间。
 
 有了这些字段，才能回答「第 7 页现在由谁负责、上一版是谁批准的、服务重启后该从哪继续」。很多长任务项目失败，是因为先设计了 Agent 对话，后来才发现根本没有地方存审批状态。
 
@@ -25,7 +25,7 @@ L7 看懂了框架，但任务一跨天、要等人审批，单次请求就不�
 
 建模顺序建议反过来：先列出业务对象在生命周期里会经历哪些状态（草稿、待审、已批准、已导出、已作废），再决定每个状态由哪个节点推进。
 
-业务对象还要有「最后心跳时间」与「负责人」两个字段：长时间没有心跳说明卡住了，没有负责人说明没人兜底。把这两个字段设为必填，并在状态机里给 waiting_human 设超时转 expired，长任务才不会永远挂在中间态。
+业务对象还要有「最后心跳时间」与「负责人」两个字段：长时间没有心跳说明卡住了，没有负责人说明没人兜底。把这两个字段设为必填，并在状态机里给 `waiting_human` 设超时转 expired，长任务才不会永远挂在中间态。
 
 再补一段状态设计：业务对象的状态枚举要防非法跃迁，例如从 exported 直接回到 draft 应被拒绝。把允许的转换写成表并在状态机入口校验，比在每个节点里各写一次判断可靠。
 
@@ -33,13 +33,13 @@ L7 看懂了框架，但任务一跨天、要等人审批，单次请求就不�
 
 生成一份 20 页季度汇报，实际耗时构成：拉数据 40s、生成大纲 15s、等人工审批 2 小时（可能跨天）、逐页生成 6 分钟、导出与复核 90s。任何一步都远超一次请求的合理超时，而且中间有一个**必须等人**的节点。把它写成一次同步调用，结果是超时重试把前 3 分钟的工作重复做了三遍，审批状态还丢了。
 
-所以长任务的建模单位是「一个可暂停的业务对象」而不是「一次请求」：它有稳定 id、显式状态枚举、可查询的进度、可被中断与恢复的执行点、以及每次状态变更的事件。examples/atlas/workflow.mjs 的 createWorkflow(runId) 里 NODES=['intake','outline','approve','generate','export'] 就是最小版：五个节点、一个快照 Map、一个 interrupted 指针。
+所以长任务的建模单位是「一个可暂停的业务对象」而不是「一次请求」：它有稳定 id、显式状态枚举、可查询的进度、可被中断与恢复的执行点、以及每次状态变更的事件。`examples/atlas/workflow.mjs` 的 `createWorkflow(runId)` 里 `NODES`=`['intake','outline','approve','generate','export']` 就是最小版：五个节点、一个快照 Map、一个 interrupted 指针。
 
 ## 状态枚举定下来，图的结构基本就定了
 
-events.mjs 里 STATES=['submitted','working','input-required','completed','failed','canceled']，六个值对应六类前端行为：排队中、执行中、需要你操作、完成、失败、已取消。漏掉 input-required，人工审批就只能做成「失败后重新发起」，用户看不到待办；漏掉 canceled，用户点取消后任务还在后台继续跑并扣费。
+`events.mjs` 里 `STATES`=`['submitted','working','input-required','completed','failed','canceled']`，六个值对应六类前端行为：排队中、执行中、需要你操作、完成、失败、已取消。漏掉 input-required，人工审批就只能做成「失败后重新发起」，用户看不到待办；漏掉 canceled，用户点取消后任务还在后台继续跑并扣费。
 
-每个状态迁移都要 emit 一条 STATE_DELTA（带 from/to），并用递增 step 串起来。transition() 里 `if (!STATES.includes(next)) throw new Error('UNKNOWN_STATE')` 是硬约束：状态不能由模型或前端随意写值。第 071 讲的通知、第 088 讲的前端事件流，都靠这组枚举保持一致语义。
+每个状态迁移都要 emit 一条 `STATE_DELTA`（带 from/to），并用递增 step 串起来。`transition()` 里 `if (!STATES.includes(next)) throw new Error('UNKNOWN_STATE')` 是硬约束：状态不能由模型或前端随意写值。第 071 讲的通知、第 088 讲的前端事件流，都靠这组枚举保持一致语义。
 
 **一次任务的事件序列**
 
@@ -53,7 +53,7 @@ events.mjs 里 STATES=['submitted','working','input-required','completed','faile
 #6 RUN_FINISHED    reason=completed
 ```
 
-> 断线后 replay(from=4) 就能补齐错过的事件，不必重放整个任务。
+> 断线后 `replay(from=4)` 就能补齐错过的事件，不必重放整个任务。
 
 <Callout type="note" title="缩写速记：DDD" text="DDD = 领域驱动设计。本阶段只借它区分「业务事实」与「Agent 临时上下文」，不要求先学完整方法论；第 066 讲展开。" />
 

@@ -17,13 +17,13 @@ description: 能处理互相矛盾的记忆，并设计可审计的遗忘机制
 
 用户半年前说偏好邮件，今天说改用企业微信。物理删除旧记录会丢掉「当时系统为什么那样做」的证据；把两条都注入上下文让模型自己挑，则等于把判断交给概率系统。
 
-正确做法是新记录带 supersedes 指向旧 id，旧记录标记失效但保留，同时写一条 memory.conflict 审计（含 old、next、reason、时间）。这样合规追问时能回放完整链条。
+正确做法是新记录带 supersedes 指向旧 id，旧记录标记失效但保留，同时写一条 `memory.conflict` 审计（含 old、next、reason、时间）。这样合规追问时能回放完整链条。
 
 遗忘也要留墓碑：到期或删除后保留一条标记，防止增量任务把已删除的向量重新写回。批量清理前先 dry-run，确认影响范围再执行——这一步在合规场景里最常被追问。
 
-冲突裁决要有明确的优先级规则：可信系统事件 > 用户明确陈述 > 模型推断；同优先级时取 updated_at 更新的那条；若两条都来自用户但语义相反，不自动合并，标 needs_review 并同时保留。把规则写成配置而不是 prompt，才能对「半年前说邮件、今天说企业微信」这类案例给出稳定结果，并且每次裁决都能回放依据。
+冲突裁决要有明确的优先级规则：可信系统事件 > 用户明确陈述 > 模型推断；同优先级时取 `updated_at` 更新的那条；若两条都来自用户但语义相反，不自动合并，标 `needs_review` 并同时保留。把规则写成配置而不是 prompt，才能对「半年前说邮件、今天说企业微信」这类案例给出稳定结果，并且每次裁决都能回放依据。
 
-把裁决规则写成一个纯函数：输入两条候选，先按 source 可信度排序，再比 updated_at，同优先级且语义相反就返回 needs_review 而不合并。函数不读模型、不读网络，配 6 组固定用例即可回归。冲突处理最怕「看情况」，写成纯函数后，「看情况」就变成可测试的分支。
+把裁决规则写成一个纯函数：输入两条候选，先按 source 可信度排序，再比 `updated_at`，同优先级且语义相反就返回 `needs_review` 而不合并。函数不读模型、不读网络，配 6 组固定用例即可回归。冲突处理最怕「看情况」，写成纯函数后，「看情况」就变成可测试的分支。
 
 版本链还要能回答「当前生效的是哪条」：维护一个 head 指针指向最新记录，其余只作历史。检索时只取 head，审计时按 supersedes 回溯。没有 head，每次召回都要遍历整条链判断谁有效，既慢又容易错。把 head 更新与冲突审计放进同一事务。
 
@@ -31,9 +31,9 @@ description: 能处理互相矛盾的记忆，并设计可审计的遗忘机制
 
 ## 两条互相矛盾的记忆怎么处理
 
-同一 namespace + key 下出现「偏好邮件通知」与「偏好站内通知」，不要简单取最新：先比 source 的可信度（用户设置 > 人工审核 > 模型提议），再比 created_at，最后看 evidence_count。仍无法判定时把两条都标记为 conflicted 并**在下次会话中向用户确认**，而不是悄悄选一条。把冲突暴露出来，比制造一个看似确定的错误答案安全。
+同一 namespace + key 下出现「偏好邮件通知」与「偏好站内通知」，不要简单取最新：先比 source 的可信度（用户设置 > 人工审核 > 模型提议），再比 `created_at`，最后看 `evidence_count`。仍无法判定时把两条都标记为 conflicted 并**在下次会话中向用户确认**，而不是悄悄选一条。把冲突暴露出来，比制造一个看似确定的错误答案安全。
 
-每次修正都要留审计记录：old_value、new_value、reason、operator、timestamp。这样「为什么这个用户忽然开始收到邮件」能在几秒内查清。遗忘请求（用户要求删除）则必须真删除或标记 tombstone 并停止检索命中，只在界面上隐藏是不够的——第 101 讲的合规要求会检查这一点。
+每次修正都要留审计记录：`old_value`、`new_value`、reason、operator、timestamp。这样「为什么这个用户忽然开始收到邮件」能在几秒内查清。遗忘请求（用户要求删除）则必须真删除或标记 tombstone 并停止检索命中，只在界面上隐藏是不够的——第 101 讲的合规要求会检查这一点。
 
 **带来源优先级的冲突合并**
 
@@ -62,7 +62,8 @@ function merge(rows) {
 const old = await store.get(ns, 'profile.channel');
 if (old && old.value !== candidate.value) {
   await store.markSuperseded(old.id, candidate.id);
-  await audit.append({ type: 'memory.conflict', old: old.id, next: candidate.id, reason: 'user_stated_later' });
+  await audit.append({ type: 'memory.conflict', old: old.id, next: candidate.id,
+    reason: 'user_stated_later' });
 }
 await store.put(ns, 'profile.channel', candidate);
 ```
@@ -77,7 +78,7 @@ await store.put(ns, 'profile.channel', candidate);
 
 | 类型 | 触发 | 处理 |
 | --- | --- | --- |
-| 时间过期 | expires_at 到达 | 标记失效，保留记录 |
+| 时间过期 | `expires_at` 到达 | 标记失效，保留记录 |
 | 证据过期 | 新事实推翻旧事实 | supersedes + 审计 |
 | 用户要求删除 | 合规请求 | 墓碑记录 + 索引清理 |
 | 批量清理 | 定时任务 | dry-run 后执行 |

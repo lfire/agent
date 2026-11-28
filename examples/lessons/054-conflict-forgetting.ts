@@ -7,6 +7,7 @@
 const old = await store.get(ns, 'profile.channel');
 if (old && old.value !== candidate.value) {
   await store.markSuperseded(old.id, candidate.id);
-  await audit.append({ type: 'memory.conflict', old: old.id, next: candidate.id, reason: 'user_stated_later' });
+  await audit.append({ type: 'memory.conflict', old: old.id, next: candidate.id,
+    reason: 'user_stated_later' });
 }
 await store.put(ns, 'profile.channel', candidate);

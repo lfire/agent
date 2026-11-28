@@ -8,7 +8,24 @@
   "name": "report-writer",
   "description": "按结构化大纲生成带引用的研究报告",
   "url": "https://agent.example.com/a2a",
-  "skills": [{ "id": "write-report", "inputModes": ["application/json"], "outputModes": ["text/markdown"] }],
-  "authentication": { "schemes": ["bearer"] },
-  "capabilities": { "streaming": true, "pushNotifications": false }
+  "skills": [
+    {
+      "id": "write-report",
+      "inputModes": [
+        "application/json"
+      ],
+      "outputModes": [
+        "text/markdown"
+      ]
+    }
+  ],
+  "authentication": {
+    "schemes": [
+      "bearer"
+    ]
+  },
+  "capabilities": {
+    "streaming": true,
+    "pushNotifications": false
+  }
 }

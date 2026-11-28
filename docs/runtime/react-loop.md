@@ -13,9 +13,9 @@ description: 能解释 ReAct 每一步的状态变化，并指出它什么时候
 
 L4 的检索链路会答了，但多步任务仍靠模型自觉。L5 把循环、预算与终止条件收进 Runtime。
 
-任务：查订单 9527 是否发货。Thought 1：现有上下文只有用户问题，需要订单状态 → 提出 query_order(9527)。Action 1：应用校验参数后执行。Observation 1：返回「订单不存在」。到这里，闭环第一次显示出它的价值：结果与假设冲突，模型不能继续按原计划写答案。
+任务：查订单 9527 是否发货。Thought 1：现有上下文只有用户问题，需要订单状态 → 提出 `query_order`(9527)。Action 1：应用校验参数后执行。Observation 1：返回「订单不存在」。到这里，闭环第一次显示出它的价值：结果与假设冲突，模型不能继续按原计划写答案。
 
-Thought 2：可能是订单号记错，改用模糊检索；Action 2 执行 search_order(like='9527')；Observation 2：找到一条相似订单，但仍不能确认是同一笔。Thought 3：证据不足，升级人工确认，而不是自行补全事实。
+Thought 2：可能是订单号记错，改用模糊检索；Action 2 执行 `search_order`(like='9527')；Observation 2：找到一条相似订单，但仍不能确认是同一笔。Thought 3：证据不足，升级人工确认，而不是自行补全事实。
 
 注意反馈的双刃剑：如果 Observation 1 本身来自一个被污染的缓存，模型会把它当事实写进后续所有推理，形成「越错越自信」。所以 Runtime 不能只实现循环，还要给每条观测标注来源、检测重复动作、处理证据冲突，并提供一个不依赖模型判断的硬终止条件。
 
@@ -23,13 +23,13 @@ Thought 2：可能是订单号记错，改用模糊检索；Action 2 执行 sear
 
 因此 Runtime 不能只负责循环，还要负责：结果的来源标注、重复动作检测、证据冲突时的升级路径，以及一个不依赖模型判断的硬终止条件。
 
-轨迹里还要记「模型为什么提这个动作」：把 Thought 的结构化摘要写进 model.call 事件，复盘时能区分「模型误判了任务」与「工具返回了错数据」。没有这一步，Trace 只有动作没有理由，失败归因仍然靠猜。
+轨迹里还要记「模型为什么提这个动作」：把 Thought 的结构化摘要写进 `model.call` 事件，复盘时能区分「模型误判了任务」与「工具返回了错数据」。没有这一步，Trace 只有动作没有理由，失败归因仍然靠猜。
 
 ## 把 ReAct 的一步拆成五个动作
 
-examples/atlas/runtime.mjs 的 createRuntime().run() 里，每一步固定做五件事：guard（循环开头检查硬预算，代码里是 `for (let step = 0; step < maxSteps; step++)`）、model（取脚本里下一条 reply 并 trace.emit model.call）、observe（把 assistant 消息 push 进 messages）、act（遍历 tool_calls 调 execute() 并回注 tool 消息）、checkpoint（把 { step, state:{ done:false, messages: messages.length } } 存进 checkpoints）。
+`examples/atlas/runtime.mjs` 的 createRuntime().run() 里，每一步固定做五件事：guard（循环开头检查硬预算，代码里是 `for (let step = 0; step < maxSteps; step++)`）、model（取脚本里下一条 reply 并 `trace.emit` `model.call`）、observe（把 assistant 消息 push 进 messages）、act（遍历 `tool_calls` 调 `execute()` 并回注 tool 消息）、checkpoint（把 { step, state:`{ done:false, messages: messages.length }` } 存进 checkpoints）。
 
-Thought → Action → Observation 的教学说法容易让人误以为 Thought 是一段必须生成给模型看的文字。工程上更准确的是：**Thought 就是这一轮模型的输出，Action 是其中的 tool_calls，Observation 是随后被回注的 tool 消息**。三者都是 messages 里的具体条目，不是抽象概念。跑 node examples/atlas/run.mjs 打印 trace.events，能逐条看到它们。
+Thought → Action → Observation 的教学说法容易让人误以为 Thought 是一段必须生成给模型看的文字。工程上更准确的是：**Thought 就是这一轮模型的输出，Action 是其中的 `tool_calls`，Observation 是随后被回注的 tool 消息**。三者都是 messages 里的具体条目，不是抽象概念。跑 node `examples/atlas/run.mjs` 打印 `trace.events`，能逐条看到它们。
 
 **一步的骨架（guard → 模型 → 执行 → 回注）**
 
@@ -37,7 +37,8 @@ Thought → Action → Observation 的教学说法容易让人误以为 Thought 
 for (let step = 0; step < maxSteps; step++) {
   const reply = script[Math.min(cursor++, script.length - 1)]
   trace.emit({ step, type: 'model.call', tokens: reply.usage?.total_tokens || 0 })
-  messages.push({ role: 'assistant', content: reply.content ?? null, ...(reply.tool_calls?.length ? { tool_calls: reply.tool_calls } : {}) })
+  messages.push({ role: 'assistant', content: reply.content ?? null,
+    ...(reply.tool_calls?.length ? { tool_calls: reply.tool_calls } : {}) })
   if (!reply.tool_calls?.length) return { answer: reply.content, steps: step + 1, trace }
   for (const call of reply.tool_calls) { /* execute + 回注 */ }
 }

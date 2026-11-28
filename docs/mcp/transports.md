@@ -31,9 +31,9 @@ SSE（服务端流式推送）适合服务器需要持续向 Client 推事件、
 
 ## 断线重连时最危险的一秒
 
-故障复盘：Client 发 tools/call(refund) 后网络超时，Server 其实已执行成功；Client 重连并重试，如果没有幂等键，退款发生两次。SSE 侧可以用 Last-Event-ID 从断点续收事件，但它只解决「事件没收到」，不解决「调用是否生效」——后者必须由 Server 侧按幂等键去重，并在响应里带 deduped 标记。
+故障复盘：Client 发 `tools/call`(refund) 后网络超时，Server 其实已执行成功；Client 重连并重试，如果没有幂等键，退款发生两次。SSE 侧可以用 Last-Event-ID 从断点续收事件，但它只解决「事件没收到」，不解决「调用是否生效」——后者必须由 Server 侧按幂等键去重，并在响应里带 deduped 标记。
 
-因此远程 MCP 的最小可观测集是四元组：session_id、request_id、idempotency_key、event_id。Trace 里四条齐全，才能在事后回答「这一笔到底执行了几次」。第 042 讲设计执行轨迹、第 099 讲做失败归因，都会要求这四元组；本地 stdio 阶段可以先不建，但远程化那天必须补上。
+因此远程 MCP 的最小可观测集是四元组：`session_id`、`request_id`、`idempotency_key`、`event_id`。Trace 里四条齐全，才能在事后回答「这一笔到底执行了几次」。第 042 讲设计执行轨迹、第 099 讲做失败归因，都会要求这四元组；本地 stdio 阶段可以先不建，但远程化那天必须补上。
 
 **重连后先查状态，再决定重试**
 
@@ -62,7 +62,7 @@ return await server.call('tools/call', { name, arguments, idempotencyKey })
 
 | 检查项 | 不做会怎样 | 落地方式 |
 | --- | --- | --- |
-| 会话 ID 校验 | 重连后执行两次写操作 | getOrCreate + 状态查询 |
+| 会话 ID 校验 | 重连后执行两次写操作 | `getOrCreate` + 状态查询 |
 | 写类幂等键 | 超时重试产生重复副作用 | 业务语义 key + 唯一索引 |
 | 网关超时 > 工具超时 | 假失败引发重试 | 分层配置超时 |
 | 鉴权头不透传 | 工具参数夹带凭据 | 连接层校验后剥离 |

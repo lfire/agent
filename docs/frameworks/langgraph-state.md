@@ -27,7 +27,7 @@ State 的 reducer 决定多个节点并发写同一个字段时怎么合并。�
 
 LangGraph（状态图）把流程写成显式三元组：State 定义共享数据结构与合并规则、Node 是纯函数（收 state、返回部分 state 更新）、Edge 决定下一步走哪（可以是条件函数）。相比第 059 讲的管道，图的优势是**能循环、能分支、能持久化中间状态**。
 
-一个报销流程的 State：{ messages, draft, approval: 'pending'|'approved'|'rejected', revision, total }；节点：collect → calculate → human_review → publish；条件边：human_review 后按 approval 分别回到 calculate（驳回重做）或去 publish。Reducer（合并规则）要写明 messages 是追加而不是覆盖，否则每个节点返回 messages 时会把历史清掉。
+一个报销流程的 State：`{ messages, draft, approval: 'pending'|'approved'|'rejected', revision, total }`；节点：collect → calculate → `human_review` → publish；条件边：`human_review` 后按 approval 分别回到 calculate（驳回重做）或去 publish。Reducer（合并规则）要写明 messages 是追加而不是覆盖，否则每个节点返回 messages 时会把历史清掉。
 
 **状态定义与条件边**
 
@@ -48,13 +48,13 @@ graph.addConditionalEdges('human_review', s =>
 
 驳回 → 重算 → 再审批 是一个环，必须给环加最大重试次数或 revision 上限，并在超限时指向一个明确的 escalate 节点。否则模型和人可能在两个节点之间无限来回，而第 045 讲的步数预算只管 Agent 循环、管不到工作流层的环。
 
-另外一个实务点：人工节点可能等待数小时，图实例不能常驻内存。这正是第 067 讲持久化执行、第 068 讲 __interrupt__ 要解决的问题——图要能被序列化、唤醒、并从同一条边继续。
+另外一个实务点：人工节点可能等待数小时，图实例不能常驻内存。这正是第 067 讲持久化执行、第 068 讲 `__interrupt__` 要解决的问题——图要能被序列化、唤醒、并从同一条边继续。
 
 ## Reducer 写成覆盖，历史是怎么丢的
 
-把 messages 字段的合并规则从 reducerAppend 误写成 `(a, b) => b` 后跑一个三节点图：collect 返回一条消息，calculate 返回一条，publish 再返回一条。期望最终 messages.length=3，实际只有 1，且是 publish 那一条。症状是模型「忽然忘了前面说过什么」，但每个节点单独看都没问题。
+把 messages 字段的合并规则从 `reducerAppend` 误写成 `(a, b) => b` 后跑一个三节点图：collect 返回一条消息，calculate 返回一条，publish 再返回一条。期望最终 `messages.length`=3，实际只有 1，且是 publish 那一条。症状是模型「忽然忘了前面说过什么」，但每个节点单独看都没问题。
 
-这类问题不会抛错，只能靠断言发现：图跑完后检查 messages 长度等于各节点追加数之和，并与 Trace 里 model.call 的次数交叉验证。状态图的 Reducer 属于结构配置，一旦写错影响全图，所以第 060 讲要求先打印编译后的结构、再看单次流转。
+这类问题不会抛错，只能靠断言发现：图跑完后检查 messages 长度等于各节点追加数之和，并与 Trace 里 `model.call` 的次数交叉验证。状态图的 Reducer 属于结构配置，一旦写错影响全图，所以第 060 讲要求先打印编译后的结构、再看单次流转。
 
 **状态图跑完后的历史完整性断言**
 
@@ -84,7 +84,7 @@ const graph = new StateGraph(OrderState)
 const app = graph.compile({ checkpointer, interruptBefore: ['approve'] });
 ```
 
-> interruptBefore 让「等待人工」成为图的一等公民，而不是靠 sleep 轮询。
+> `interruptBefore` 让「等待人工」成为图的一等公民，而不是靠 sleep 轮询。
 
 <AgentTopology />
 

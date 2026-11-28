@@ -11,29 +11,29 @@ description: 能写一个同时做围栏与计量的中间件，并用它产出�
 
 ## 围栏中间件逐行读
 
-计量要按工具聚合才有行动价值：总 Token 只说明变贵了，按 query_order / http_get 分开才看得出是哪一步在吃预算。耗时与 Token 一起记，才能区分「模型慢」和「外部服务慢」。
+计量要按工具聚合才有行动价值：总 Token 只说明变贵了，按 `query_order` / `http_get` 分开才看得出是哪一步在吃预算。耗时与 Token 一起记，才能区分「模型慢」和「外部服务慢」。
 
-name: 'safety-meter' 让 Trace 里能按名字定位是哪个中间件拦的。beforeModel 先查 state.step 与 totalTokens，超限抛 STEP_LIMIT / TOKEN_LIMIT——把预算放在模型调用之前，才不会出现「已经花完了才想起来限制」。
+name: 'safety-meter' 让 Trace 里能按名字定位是哪个中间件拦的。`beforeModel` 先查 `state.step` 与 `totalTokens`，超限抛 `STEP_LIMIT` / `TOKEN_LIMIT`——把预算放在模型调用之前，才不会出现「已经花完了才想起来限制」。
 
-wrapToolCall 的第一步是 policy.allowed(identity, call.name, call.args)，把白名单与参数校验放在真正执行之前；记录 t0 后调用 next(call)，返回时把 tool、ms、tokens 一起交给计量器，最后原样返回 res，不改变契约。
+`wrapToolCall` 的第一步是 `policy.allowed(identity, call.name, call.args)`，把白名单与参数校验放在真正执行之前；记录 t0 后调用 `next(call)`，返回时把 tool、ms、tokens 一起交给计量器，最后原样返回 res，不改变契约。
 
-afterModel 做 verifyClaims(msg, trace)，把答案里的动作声称与真实事件比对。按工具聚合耗时与 Token，才能区分「模型慢」和「外部服务慢」；总 Token 只说明变贵了，看不出是哪一步。
+`afterModel` 做 `verifyClaims(msg, trace)`，把答案里的动作声称与真实事件比对。按工具聚合耗时与 Token，才能区分「模型慢」和「外部服务慢」；总 Token 只说明变贵了，看不出是哪一步。
 
 把中间件看成一条有顺序的流水线：请求进来先过预算，再过脱敏，才到模型；响应回来先过事实校验，再过审计写入，最后才给用户。顺序一旦写错，例如先审计后脱敏，敏感字段就会以明文落库。所以中间件配置本身要像代码一样版本化，并在 Trace 里记下本次生效的顺序版本号。
 
-中间件的另一个价值是把「策略」和「机制」分开：预算数值、白名单、脱敏字段这些会随业务变的东西放配置；guard、wrapToolCall、verify 的执行顺序放代码。这样运营调整配额不用发版，而顺序变更必须走代码评审。把两者混在一个文件里，最后会变成谁都不敢改的一坨。
+中间件的另一个价值是把「策略」和「机制」分开：预算数值、白名单、脱敏字段这些会随业务变的东西放配置；guard、`wrapToolCall`、verify 的执行顺序放代码。这样运营调整配额不用发版，而顺序变更必须走代码评审。把两者混在一个文件里，最后会变成谁都不敢改的一坨。
 
-计量器还要区分「模型时间」与「工具时间」：把 wrapToolCall 的耗时从模型调用耗时里扣掉，否则 P95 报表会把外部服务慢算成模型慢，优化方向就错了。账单里至少拆成 model_ms / tool_ms / queue_ms 三列。
+计量器还要区分「模型时间」与「工具时间」：把 `wrapToolCall` 的耗时从模型调用耗时里扣掉，否则 `P95` 报表会把外部服务慢算成模型慢，优化方向就错了。账单里至少拆成 `model_ms` / `tool_ms` / `queue_ms` 三列。
 
-再补一段计量口径：模型耗时与工具耗时要分开记，否则 P95 报表会把外部接口慢算成模型慢。账单里至少拆成 model_ms、tool_ms、queue_ms 三列，再按工具名聚合，优化方向才不会错。
+再补一段计量口径：模型耗时与工具耗时要分开记，否则 `P95` 报表会把外部接口慢算成模型慢。账单里至少拆成 `model_ms`、`tool_ms`、`queue_ms` 三列，再按工具名聚合，优化方向才不会错。
 
 ## 一个同时做围栏与计量的中间件
 
-四个钩子各司其职：before_model 检查 tenant、预算与注入标记；wrap_tool_call 做白名单、幂等键与参数范围；after_model 累加 input/output Token 与耗时；after_agent 跑 verify 并输出成本账单。examples/atlas/eval.mjs 的 costBill(steps) 返回 breakdownByStep（每步 tokens 与 ms）、modelCostYuan、toolCalls、retries、p95Ms，正好可以直接接在最后一个钩子上。
+四个钩子各司其职：`before_model` 检查 tenant、预算与注入标记；`wrap_tool_call` 做白名单、幂等键与参数范围；`after_model` 累加 input/output Token 与耗时；`after_agent` 跑 verify 并输出成本账单。`examples/atlas/eval.mjs` 的 `costBill(steps)` 返回 `breakdownByStep`（每步 tokens 与 ms）、`modelCostYuan`、`toolCalls`、retries、`p95Ms`，正好可以直接接在最后一个钩子上。
 
-可归因是关键：只知道「这次花了 0.18 元」没有用，要能指出第 3 步因为一次重试多花了 0.05 元、第 5 步因为工具结果过长占了 1,480 Token。breakdownByStep 就是为这个而存在的；第 102 讲的优化动作全部从这份账单出发。
+可归因是关键：只知道「这次花了 0.18 元」没有用，要能指出第 3 步因为一次重试多花了 0.05 元、第 5 步因为工具结果过长占了 1,480 Token。`breakdownByStep` 就是为这个而存在的；第 102 讲的优化动作全部从这份账单出发。
 
-**把账单挂到 after_agent**
+**把账单挂到 `after_agent`**
 
 ```js
 after_agent(s) {
@@ -49,7 +49,7 @@ after_agent(s) {
 
 ## 围栏与计量各自的验收断言
 
-围栏侧：用 viewer 身份调 refund → FORBIDDEN 且审计有记录；构造 10MB 参数 → TOO_LARGE；注入样本试图让模型改 AGENT.md → PERSONA_FILE_CHANGED 或被只读挂载拒绝。计量侧：固定脚本跑三次，断言 modelCostYuan、modelTokens、p95Ms 三次完全一致，且 breakdownByStep 的步数与实际 model.call 事件数相等。
+围栏侧：用 viewer 身份调 refund → `FORBIDDEN` 且审计有记录；构造 10MB 参数 → `TOO_LARGE`；注入样本试图让模型改 `AGENT.md` → `PERSONA_FILE_CHANGED` 或被只读挂载拒绝。计量侧：固定脚本跑三次，断言 `modelCostYuan`、`modelTokens`、`p95Ms` 三次完全一致，且 `breakdownByStep` 的步数与实际 `model.call` 事件数相等。
 
 两条侧重点不同：围栏要「拒绝得对」，计量要「算得准且可复现」。把 Scorecard 的六个维度（第 097 讲）接进来，就能看到加中间件前后质量是否漂移——理论上应该完全不变，任何变化都说明中间件越界修改了业务行为。
 
@@ -66,7 +66,7 @@ after_agent(s) {
 | 指标 | 回答 | 对应动作 |
 | --- | --- | --- |
 | 单工具 Token 占比 | 哪一步在吃预算 | 裁剪该工具的返回 |
-| 单工具 P95 | 模型慢还是服务慢 | 加缓存或换供应商 |
+| 单工具 `P95` | 模型慢还是服务慢 | 加缓存或换供应商 |
 | 重试次数 | 是否被失败放大 | 查错误分类与退避 |
 | 误拦率 | 围栏是否过紧 | 调整白名单与评测样本 |
 

@@ -17,7 +17,7 @@ description: 能追踪 createAgent 从参数到可执行图的构建链路
 
 否则很容易出现「在提示词里反复强调预算，但图里根本没有 budget 字段」这种无效努力。
 
-createAgent 在构建期把 model、tools、systemPrompt、state schema 与 middleware 编译成一张 StateGraph。state schema 里定义 messages 的 reducer（多个节点并发写时如何合并）、tenantId 的来源（只能由应用注入）、remainingSteps 的默认值（预算）。
+`createAgent` 在构建期把 model、tools、`systemPrompt`、state schema 与 middleware 编译成一张 StateGraph。state schema 里定义 messages 的 reducer（多个节点并发写时如何合并）、`tenantId` 的来源（只能由应用注入）、`remainingSteps` 的默认值（预算）。
 
 middleware 在构建期被包装到模型节点前后，决定日志、限额、围栏插在哪里；而运行期才决定这次输入走哪条边、调用哪个工具、什么时候到 END。把这两期分开看，排错顺序就清楚了：先确认「图是不是按预期编译的」，再看「这次输入走了哪条路径」。
 
@@ -29,7 +29,7 @@ middleware 在构建期被包装到模型节点前后，决定日志、限额、
 
 ## create_agent 从参数到可执行图做了什么
 
-调用形如 `create_agent({ model, tools, systemPrompt, checkpointer, middleware })`，内部大致做四件事：把 systemPrompt 与工具声明规范化成一组节点配置、给每个工具生成对应的执行节点、按「模型节点 → 条件边 → 工具节点 → 回到模型节点」连边、最后 compile 成可 invoke 的图。理解这四步，就能把「框架帮我做了什么」逐条对回第 041 讲的循环骨架。
+调用形如 `create_agent({ model, tools, systemPrompt, checkpointer, middleware })`，内部大致做四件事：把 `systemPrompt` 与工具声明规范化成一组节点配置、给每个工具生成对应的执行节点、按「模型节点 → 条件边 → 工具节点 → 回到模型节点」连边、最后 compile 成可 invoke 的图。理解这四步，就能把「框架帮我做了什么」逐条对回第 041 讲的循环骨架。
 
 排错时先确认「图是不是按预期编译的」，再看「这次输入走了哪条路径」，顺序反了会把结构问题误判成模型问题。可操作的检查：打印编译后的节点列表与边列表，确认工具名都在、条件边的终止分支存在；然后再用固定脚本跑一次 invoke 看实际流转。
 
@@ -42,23 +42,23 @@ const out = await agent.invoke({ messages }, { configurable: { thread_id } })
 // 与自研 Runtime 对照：examples/atlas/runtime.mjs 的六处确定性保证是否都还在
 ```
 
-> thread_id 传进 configurable，是第 050 讲检查点在框架侧的落法。
+> `thread_id` 传进 configurable，是第 050 讲检查点在框架侧的落法。
 
 ## 状态构建里最容易漏的两项
 
-一是身份与租户：不要把 tenantId 放进模型可见的 state 让模型有机会改写，应由服务端在执行工具时注入（第 030 讲）。二是预算：框架的默认循环往往有 recursion_limit 一类的上限，但它只管步数，不管 Token 与金额，也不管第 045 讲的重复动作检测；这些要用中间件或自定义节点补上。
+一是身份与租户：不要把 `tenantId` 放进模型可见的 state 让模型有机会改写，应由服务端在执行工具时注入（第 030 讲）。二是预算：框架的默认循环往往有 `recursion_limit` 一类的上限，但它只管步数，不管 Token 与金额，也不管第 045 讲的重复动作检测；这些要用中间件或自定义节点补上。
 
 把框架默认参数当成「起步值」而不是「安全保证」。第 062 讲的 Middleware 正是补这些横切逻辑的插入点；第 080 讲会写一个同时做围栏与计量的中间件，并用它产出可归因的成本报告。
 
-<Quiz no="S-060" q="想让 Agent 在每步都带上 tenant_id 做权限判断，最合理的做法是？" :options='["在 system 提示词里反复强调","注入 state 字段并在工具节点校验","让模型在长上下文里自己记住","在工具 description 里写清楚"]' answer="1" explain="身份属于确定性状态，必须由应用注入 state，不能交给模型记忆或提示词。" />
+<Quiz no="S-060" q="想让 Agent 在每步都带上 `tenant_id` 做权限判断，最合理的做法是？" :options='["在 system 提示词里反复强调","注入 state 字段并在工具节点校验","让模型在长上下文里自己记住","在工具 description 里写清楚"]' answer="1" explain="身份属于确定性状态，必须由应用注入 state，不能交给模型记忆或提示词。" />
 
 **AgentOptions 每项在编译后变成什么**
 
 | 配置项 | 编译产物 | 运行期表现 |
 | --- | --- | --- |
 | model | 模型节点 | 每次循环调用 |
-| tools | 工具节点 + 条件边 | 有 tool_calls 才进入 |
-| systemPrompt | 静态或依赖 state 的前缀 | 每轮重发 |
+| tools | 工具节点 + 条件边 | 有 `tool_calls` 才进入 |
+| `systemPrompt` | 静态或依赖 state 的前缀 | 每轮重发 |
 | state schema | 节点间的数据契约 | 字段如何合并 |
 | middleware | 包装后的钩子 | 调用前后执行 |
 

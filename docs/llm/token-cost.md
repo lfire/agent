@@ -27,11 +27,11 @@ L0 已经能判断该不该做 Agent，并跑通第一次调用。接下来把�
 
 ## 把一次调用的钱算到小数点后六位
 
-假设 system 提示词约 180 Token、用户问题 26 Token、工具声明 3 个共 210 Token、历史 4 条共 340 Token，输入合计 756 Token；模型输出 120 Token。按 examples/atlas/fixtures.mjs 里 PRICE.in 的口径，单次模型费用 = 756 × 单价 / 1e6，eval.mjs 的 costBill(steps) 就是用这个式子逐步骤累加，返回 modelCostYuan、modelTokens、toolCalls、retries、p95Ms 五个可直接对账的数。
+假设 system 提示词约 180 Token、用户问题 26 Token、工具声明 3 个共 210 Token、历史 4 条共 340 Token，输入合计 756 Token；模型输出 120 Token。按 `examples/atlas/fixtures.mjs` 里 `PRICE.in` 的口径，单次模型费用 = 756 × 单价 / 1e6，`eval.mjs` 的 `costBill(steps)` 就是用这个式子逐步骤累加，返回 `modelCostYuan`、`modelTokens`、`toolCalls`、retries、`p95Ms` 五个可直接对账的数。
 
-但它只是**一次调用**。Agent 一轮任务通常有 3–6 次模型调用，且每次都要把之前所有 messages 重发一遍：第 n 次的输入包含前 n-1 次的全部输出与工具结果。所以 6 步任务的总输入不是 756×6，而是随步数近似平方增长。009 讲那条公式讲的就是这件事：baseInput × rounds + perStepOutput × rounds(rounds-1)/2。把 rounds 从 6 降到 4，输入 Token 大约能少四成——这是最有效的降本位置。
+但它只是**一次调用**。Agent 一轮任务通常有 3–6 次模型调用，且每次都要把之前所有 messages 重发一遍：第 n 次的输入包含前 n-1 次的全部输出与工具结果。所以 6 步任务的总输入不是 756×6，而是随步数近似平方增长。009 讲那条公式讲的就是这件事：`baseInput` × rounds + `perStepOutput` × `rounds(rounds-1)`/2。把 rounds 从 6 降到 4，输入 Token 大约能少四成——这是最有效的降本位置。
 
-**用 costBill 做一次逐步骤归因**
+**用 `costBill` 做一次逐步骤归因**
 
 ```js
 const steps = [
@@ -44,11 +44,11 @@ console.log(bill.modelTokens, bill.modelCostYuan, bill.p95Ms)
 // breakdownByStep 能指出钱花在第几步，而不是只看总数
 ```
 
-> examples/atlas/eval.mjs · 第 102 讲会用同一份账单定位「重试次数异常」这类隐性成本。
+> `examples/atlas/eval.mjs` · 第 102 讲会用同一份账单定位「重试次数异常」这类隐性成本。
 
 ## 三个降本位置，按收益排序
 
-第一位是减少轮次：合并能并行的工具调用（020 讲）、给循环设完成判据（044 讲）。第二位是缩短每轮输入：把常驻工具声明换成按需暴露、把长工具结果改成路径引用（077 讲 Workspace）、对历史做摘要（051 讲）。第三位才是换便宜模型或调小 max_tokens，收益通常不到前两项的三分之一，却最容易先被想到。
+第一位是减少轮次：合并能并行的工具调用（020 讲）、给循环设完成判据（044 讲）。第二位是缩短每轮输入：把常驻工具声明换成按需暴露、把长工具结果改成路径引用（077 讲 Workspace）、对历史做摘要（051 讲）。第三位才是换便宜模型或调小 `max_tokens`，收益通常不到前两项的三分之一，却最容易先被想到。
 
 一个具体对照：某任务原样 6 步 18,400 输入 Token；把 3 个可并行的查询合并成 1 步后降到 4 步，再对 3 条长工具结果改成只回注摘要，总输入降到 7,900 Token，降幅 57%，答案质量在评测集上不变。注意验证方式：必须跑同一份回放集比对六个维度（097 讲），只凭「看起来差不多」降价，很容易把召回变差藏起来。
 
@@ -89,7 +89,7 @@ function estimate(baseInput: number, perStepOutput: number, price: Price, rounds
 | --- | --- | --- |
 | 工具定义 | 只暴露当前任务需要的工具 | 能力变窄，需动态注册 |
 | 历史消息 | 裁剪 + 摘要回写 | 可能丢失早期约束 |
-| 检索片段 | 限制 TopK 与单块长度 | 召回不足时答案变差 |
+| 检索片段 | 限制 `TopK` 与单块长度 | 召回不足时答案变差 |
 | 输出 | 结构化、限制最大长度 | 复杂任务可能被截断 |
 
 <Quiz no="S-009" q="一个 10 步的 Agent 循环，为什么成本远高于同样长度的 10 次独立问答？" :options='["输出 Token 单价比输入更贵","每步重发全部历史，输入近似按平方累积","工具调用按次数单独计费","长上下文会让模型自动降速"]' answer="1" explain="历史累积让输入变成「初始上下文重发 N 次 + 历史输出逐轮累加」，而不是 N 次彼此独立的请求。这也是长任务必须做消息裁剪、摘要与缓存的根本原因。" />

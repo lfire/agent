@@ -13,11 +13,11 @@ description: 能画出一次 MCP 会话的握手时序，并指出每一方的�
 
 握手时序看着抽象，其实只有三步：协商版本、拉清单、按名调用。先记住这三步，再看每一步谁负责信任。
 
-第一段 Client → Server：initialize，带 protocolVersion、capabilities（声明自己支持 tools / resources / sampling 中的哪些）与 clientInfo。Server 回一段版本与能力声明；双方不一致就要协商降级，而不是各自假设。
+第一段 Client → Server：initialize，带 `protocolVersion`、capabilities（声明自己支持 tools / resources / sampling 中的哪些）与 `clientInfo`。Server 回一段版本与能力声明；双方不一致就要协商降级，而不是各自假设。
 
 第二段 Client → Server：notifications/initialized，表示握手完成。注意方向是发给 Server，不是发给 Host——这一步常被画反，导致后面「清单什么时候可缓存」的理解出错。
 
-第三段才是 tools/list、resources/list，Server 返回带 schema 的能力清单。之后每次 tools/call 都要重新鉴权：清单可能随租户、权限、版本变化，它是展示层，不是安全边界。把这三段分开记，排查「工具为什么不可见」时能立刻定位到是协商、清单还是调用阶段。
+第三段才是 `tools/list`、resources/list，Server 返回带 schema 的能力清单。之后每次 `tools/call` 都要重新鉴权：清单可能随租户、权限、版本变化，它是展示层，不是安全边界。把这三段分开记，排查「工具为什么不可见」时能立刻定位到是协商、清单还是调用阶段。
 
 Server 声明能力并保证自己不越权；Client 负责协议、超时、重连与清单缓存；Host 负责把能力呈现给模型、决定哪些工具进入本次上下文，并在执行前做用户确认。
 
@@ -25,11 +25,11 @@ Server 声明能力并保证自己不越权；Client 负责协议、超时、重
 
 为什么先协商版本与能力再拉清单？工具清单会随协议版本、租户与权限变化，不握手就缓存一套错误描述，后面每次调用都在旧假设上。
 
-清单缓存要有失效条件：租户权限变更、Server 版本升级、协议降级都该让缓存立即失效。实现上给缓存键带上 identity 与 protocolVersion，并在收到 notifications 时主动清掉对应条目。只按时间过期的做法，会在权限调整后继续把旧工具暴露给模型。
+清单缓存要有失效条件：租户权限变更、Server 版本升级、协议降级都该让缓存立即失效。实现上给缓存键带上 identity 与 `protocolVersion`，并在收到 notifications 时主动清掉对应条目。只按时间过期的做法，会在权限调整后继续把旧工具暴露给模型。
 
 ## 一次握手四个报文，方向别画反
 
-顺序是：Client 发 initialize，带 protocolVersion 与 capabilities；Server 回 initialize 结果，声明自己支持 tools / resources / prompts 中的哪几类；Client 发 notifications/initialized 表示就绪——**这一步是 Client → Server，不是 → Host**，方向画反会让学生误以为 Host 参与协议协商；此后 Client 才能发 tools/list 取清单，再发 tools/call 执行。
+顺序是：Client 发 initialize，带 `protocolVersion` 与 capabilities；Server 回 initialize 结果，声明自己支持 tools / resources / prompts 中的哪几类；Client 发 notifications/initialized 表示就绪——**这一步是 Client → Server，不是 → Host**，方向画反会让学生误以为 Host 参与协议协商；此后 Client 才能发 `tools/list` 取清单，再发 `tools/call` 执行。
 
 三方信任责任要分清：Host 是承载 Agent 的应用，负责决定「把哪些 Server 的能力暴露给模型」以及用户授权界面；Client 是与某个 Server 维持会话的协议端点，负责序列化、超时与重连；Server 是能力提供方，负责鉴权、参数校验与审计——它**不能**因为调用方是自家 Agent 就跳过校验。第 030 讲的越权路径，多数都来自把这三方的责任混在一起。
 
@@ -63,9 +63,9 @@ Server 声明能力并保证自己不越权；Client 负责协议、超时、重
 | --- | --- | --- |
 | Host | 决定本次暴露哪些工具、是否弹确认 | 把 Server 的能力清单当授权结果 |
 | Client | 协议、超时、重连、清单缓存 | 缓存清单后不再校验 |
-| Server | 声明能力、执行前校验参数与 scope | 信任模型传来的 userId / tenantId |
+| Server | 声明能力、执行前校验参数与 scope | 信任模型传来的 `userId` / `tenantId` |
 
-<Callout type="warn" title="清单不是常量" text="tools/list 的结果可能随权限、租户、版本变化。缓存要带失效条件，且每次调用前都要重新校验，不能只在启动时拉一次就永久信任。" />
+<Callout type="warn" title="清单不是常量" text="`tools/list` 的结果可能随权限、租户、版本变化。缓存要带失效条件，且每次调用前都要重新校验，不能只在启动时拉一次就永久信任。" />
 
 **initialize 请求长什么样**
 
@@ -76,12 +76,18 @@ Server 声明能力并保证自己不越权；Client 负责协议、超时、重
   "method": "initialize",
   "params": {
     "protocolVersion": "2025-06-18",
-    "capabilities": { "tools": {}, "resources": {} },
-    "clientInfo": { "name": "mini-agent", "version": "1.0.0" }
+    "capabilities": {
+      "tools": {},
+      "resources": {}
+    },
+    "clientInfo": {
+      "name": "mini-agent",
+      "version": "1.0.0"
+    }
   }
 }
 ```
 
-> 握手先协商版本与能力，之后才有 tools/list 与 tools/call。
+> 握手先协商版本与能力，之后才有 `tools/list` 与 `tools/call`。
 
 <KnowledgeCard title="Server 说能做什么" points="握手先协商版本与能力|清单按租户动态过滤|每次调用服务端重新校验" pitfalls="启动拉一次清单就永久信任" summary="Server 说能做什么，Host 决定这次允许做什么。" />

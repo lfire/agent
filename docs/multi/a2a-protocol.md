@@ -21,19 +21,43 @@ description: 能解释 A2A 与 MCP 的分工，并读懂一次远程任务的状
 
 ## A2A（Agent 间协议）与 MCP 的分工
 
-一句话分界：MCP 让 Agent 用**工具与数据**，A2A 让 Agent 委托**任务**给另一个 Agent。前者的交互单位是 tools/call，秒级、无状态、结果确定；后者的交互单位是一个有生命周期的 Task，可能跑几分钟到几天，中间会经历 submitted → working → input-required → completed 等状态。
+一句话分界：MCP 让 Agent 用**工具与数据**，A2A 让 Agent 委托**任务**给另一个 Agent。前者的交互单位是 `tools/call`，秒级、无状态、结果确定；后者的交互单位是一个有生命周期的 Task，可能跑几分钟到几天，中间会经历 submitted → working → input-required → completed 等状态。
 
 所以不要试图用 MCP 表达「帮我写一份报告、写完发我」——工具调用没有任务状态、没有工件版本、也没有进度事件。反过来，用 A2A 去查一个订单号，等于为一次毫秒级查询建一套任务状态机，纯属负担。判断问句：**对方需要持续工作并汇报进度吗？**
 
 **Agent Card 的最小字段**
 
 ```json
-{ "name": "report-agent", "version": "2.0",
+{
+  "name": "report-agent",
+  "version": "2.0",
   "url": "https://agent.example.com/a2a",
-  "capabilities": { "streaming": true, "pushNotifications": false },
-  "skills": [{ "id": "quarterly-report",
-    "inputModes": ["application/json"], "outputModes": ["application/pdf"] }],
-  "auth": { "schemes": ["bearer"] }, "security": { "scopes": ["report:write"] } }
+  "capabilities": {
+    "streaming": true,
+    "pushNotifications": false
+  },
+  "skills": [
+    {
+      "id": "quarterly-report",
+      "inputModes": [
+        "application/json"
+      ],
+      "outputModes": [
+        "application/pdf"
+      ]
+    }
+  ],
+  "auth": {
+    "schemes": [
+      "bearer"
+    ]
+  },
+  "security": {
+    "scopes": [
+      "report:write"
+    ]
+  }
+}
 ```
 
 > Agent Card 是「对方能做什么、怎么连、要什么权限」的可发现声明，不是提示词。
@@ -42,13 +66,13 @@ description: 能解释 A2A 与 MCP 的分工，并读懂一次远程任务的状
 
 Task 是状态机载体，带 id 与 status；Message 是双方交换的通信内容（角色 user/agent）；Artifact 是任务产出的具名结果，带 name、parts、版本。把最终报告塞进 Message 的文本里，就丢了版本、丢了可寻址的工件、也没法做第 069 讲的局部重做。
 
-状态机在 examples/atlas/events.mjs 里是六个枚举：submitted / working / input-required / completed / failed / canceled。跨组织调用时 input-required 尤其重要：对方可能要等它自己的人工审批，调用方必须能把这个状态透传给自己的用户，而不是一直显示「处理中」。
+状态机在 `examples/atlas/events.mjs` 里是六个枚举：submitted / working / input-required / completed / failed / canceled。跨组织调用时 input-required 尤其重要：对方可能要等它自己的人工审批，调用方必须能把这个状态透传给自己的用户，而不是一直显示「处理中」。
 
 ## 一次跨组织任务的完整状态序列
 
-Client 取到 Agent Card 后发 tasks/send，Server 立即回 submitted 并给 taskId=r-9；十几秒后推 STATE_DELTA 到 working，再推两条 TOOL_CALL_START/END；随后因为对方法规要求人工确认，状态变成 input-required，Message 里写明「需提供数据来源说明」；调用方把这一状态透传给自己的用户并等待；补材料后回到 working，最后产出 Artifact 并置 completed。
+Client 取到 Agent Card 后发 tasks/send，Server 立即回 submitted 并给 `taskId`=r-9；十几秒后推 `STATE_DELTA` 到 working，再推两条 `TOOL_CALL_START`/END；随后因为对方法规要求人工确认，状态变成 input-required，Message 里写明「需提供数据来源说明」；调用方把这一状态透传给自己的用户并等待；补材料后回到 working，最后产出 Artifact 并置 completed。
 
-全过程没有一次「同步等结果」，靠的是 taskId + 递增 step + 可重放事件。断线时 replay(from=4) 只补最后几步，前端不会把已展示的进度重放一遍。若把 input-required 当成 failed，调用方会不断重发任务，对方那边就可能生成两份报告与两份账单。
+全过程没有一次「同步等结果」，靠的是 `taskId` + 递增 step + 可重放事件。断线时 `replay(from=4)` 只补最后几步，前端不会把已展示的进度重放一遍。若把 input-required 当成 failed，调用方会不断重发任务，对方那边就可能生成两份报告与两份账单。
 
 **按状态分支，而不是按 HTTP 成败分支**
 
@@ -76,9 +100,26 @@ Client 取到 Agent Card 后发 tasks/send，Server 立即回 submitted 并给 t
   "name": "report-writer",
   "description": "按结构化大纲生成带引用的研究报告",
   "url": "https://agent.example.com/a2a",
-  "skills": [{ "id": "write-report", "inputModes": ["application/json"], "outputModes": ["text/markdown"] }],
-  "authentication": { "schemes": ["bearer"] },
-  "capabilities": { "streaming": true, "pushNotifications": false }
+  "skills": [
+    {
+      "id": "write-report",
+      "inputModes": [
+        "application/json"
+      ],
+      "outputModes": [
+        "text/markdown"
+      ]
+    }
+  ],
+  "authentication": {
+    "schemes": [
+      "bearer"
+    ]
+  },
+  "capabilities": {
+    "streaming": true,
+    "pushNotifications": false
+  }
 }
 ```
 
@@ -102,7 +143,7 @@ Client 取到 Agent Card 后发 tasks/send，Server 立即回 submitted 并给 t
 | 维度 | MCP | A2A |
 | --- | --- | --- |
 | 对象 | 工具/资源/模板 | 能自主执行的 Agent |
-| 调用 | tools/call | tasks/send |
+| 调用 | `tools/call` | tasks/send |
 | 状态 | 单次调用为主 | 任务状态机 |
 | 产物 | 工具结果 | Artifact / 工件 URI |
 | 关注 | 能力描述与受控执行 | 发现、授权、协作与回传 |

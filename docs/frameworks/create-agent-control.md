@@ -13,7 +13,7 @@ description: 能画出一次 invoke 在图里的完整流转，并解释条件�
 
 先用时序图把黑盒拆开：模型节点、条件边、工具节点。看懂这三者之间的箭头，后面的流式事件才有意义。
 
-入口把 state.messages 交给模型节点；模型返回 AIMessage，可能带 tool_calls。条件边检查有没有 tool_calls：有 → 进工具节点；工具节点把 ToolMessage 回注到 state，再回到模型节点；没有 → END。
+入口把 `state.messages` 交给模型节点；模型返回 AIMessage，可能带 `tool_calls`。条件边检查有没有 `tool_calls`：有 → 进工具节点；工具节点把 ToolMessage 回注到 state，再回到模型节点；没有 → END。
 
 这就是第 017 讲手写循环的图化版本。区别在于终止条件固化在图结构里，模型绕不过去；而额外的步数预算、Token 限额仍要 middleware 补上，框架不会因为「有 END」就自动帮你控成本。
 
@@ -25,9 +25,9 @@ description: 能画出一次 invoke 在图里的完整流转，并解释条件�
 
 ## 一次 invoke 在图里怎么流转
 
-固定脚本轨迹分三段：入口进 model 节点，返回带 tool_calls 的 AIMessage；条件边读到 tool_calls 非空，转 tools 节点批量执行并产出 ToolMessage；再回到 model 节点，这次没有 tool_calls，条件边指向 __end__，返回最终 state。若把条件边写反（有 tool_calls 就直接结束），会出现「工具声明了却一次都没执行」这种极难察觉的故障。
+固定脚本轨迹分三段：入口进 model 节点，返回带 `tool_calls` 的 AIMessage；条件边读到 `tool_calls` 非空，转 tools 节点批量执行并产出 ToolMessage；再回到 model 节点，这次没有 `tool_calls`，条件边指向 `__end__`，返回最终 state。若把条件边写反（有 `tool_calls` 就直接结束），会出现「工具声明了却一次都没执行」这种极难察觉的故障。
 
-与自研 Runtime 逐项对照：model 节点对应 `trace.emit model.call`、tools 节点对应 `execute()` + 回注、条件边对应 `if (!reply.tool_calls?.length)`、__end__ 对应 verify.ok 与 checkpoints。第 041 / 044 / 048 讲的内容在这里全部复用，只是换了实现位置。
+与自研 Runtime 逐项对照：model 节点对应 `trace.emit model.call`、tools 节点对应 `execute()` + 回注、条件边对应 `if (!reply.tool_calls?.length)`、`__end__` 对应 `verify.ok` 与 checkpoints。第 041 / 044 / 048 讲的内容在这里全部复用，只是换了实现位置。
 
 **条件边的判定逻辑**
 
@@ -40,19 +40,19 @@ graph.addConditionalEdges('model', route, { tools: 'tools', __end__: '__end__' }
 graph.addEdge('tools', 'model')
 ```
 
-> 把 route 改成永远返回 '__end__'，就能复现「一次工具都不执行」的故障。
+> 把 route 改成永远返回 `'__end__'`，就能复现「一次工具都不执行」的故障。
 
 ## 流式事件与终止条件
 
-流式输出让前端逐块看到 token，但要注意**事件顺序**：模型节点开始、工具调用提出、工具执行完成、模型再次开始、最终答案，五类事件要带同一个 run_id 与递增 step，否则前端会交错显示。第 088 讲的 AG-UI（面向前端的结构化事件流协议）会把这件事标准化。
+流式输出让前端逐块看到 token，但要注意**事件顺序**：模型节点开始、工具调用提出、工具执行完成、模型再次开始、最终答案，五类事件要带同一个 `run_id` 与递增 step，否则前端会交错显示。第 088 讲的 AG-UI（面向前端的结构化事件流协议）会把这件事标准化。
 
 终止条件不能只看「模型不再提工具」。还要叠加：步数上限、Token 预算、重复动作检测、以及第 044 讲的业务完成判据。框架给的是图上的终止边，业务给的是「什么算完成」，两者缺一都会在长任务里出问题。
 
 ## 改一处条件边，复现「一次工具都没执行」
 
-实验：把 route(state) 改成永远返回 '__end__'，用固定脚本跑一次 invoke。期望输出是最终答案里出现了「已查询订单」之类的话，但 Trace 里 tool.call 事件数为 0。这个组合正是第 044 讲 CLAIM_WITHOUT_EVIDENCE 要拦的形状，只是这次故障发生在图结构层而不是答案层。
+实验：把 `route(state)` 改成永远返回 `'__end__'`，用固定脚本跑一次 invoke。期望输出是最终答案里出现了「已查询订单」之类的话，但 Trace 里 `tool.call` 事件数为 0。这个组合正是第 044 讲 `CLAIM_WITHOUT_EVIDENCE` 要拦的形状，只是这次故障发生在图结构层而不是答案层。
 
-修回条件边后，同一脚本应产生 1 条 tool.call 与 1 条 ToolMessage，messages 长度从 3 变 5。把这两个数字写成断言放进 CI，以后任何人改动条件边都会被立刻发现。排查顺序也因此固定：先看编译后的边列表，再看本次 invoke 的事件数，最后才看模型输出。
+修回条件边后，同一脚本应产生 1 条 `tool.call` 与 1 条 ToolMessage，messages 长度从 3 变 5。把这两个数字写成断言放进 CI，以后任何人改动条件边都会被立刻发现。排查顺序也因此固定：先看编译后的边列表，再看本次 invoke 的事件数，最后才看模型输出。
 
 **结构断言：有工具声明就必须有工具事件**
 
@@ -70,7 +70,8 @@ console.assert(out.messages.length >= 5, '工具结果没有回注')
 **流式事件里能读到什么**
 
 ```ts
-for await (const [mode, chunk] of await graph.stream(input, { streamMode: ['updates', 'messages'] })) {
+for await (const [mode, chunk] of await graph.stream(input, { streamMode: ['updates',
+  'messages'] })) {
   if (mode === 'messages') renderToken(chunk);        // 逐 Token 输出
   if (mode === 'updates') console.log('节点状态更新:', Object.keys(chunk));
 }
@@ -78,16 +79,16 @@ for await (const [mode, chunk] of await graph.stream(input, { streamMode: ['upda
 
 > updates 适合做「思考过程」展示，messages 适合做逐字输出。
 
-<Quiz no="S-061" q="条件边判断「无 tool_calls → END」，这说明终止条件本质上是？" :options='["模型自己决定不说话","程序化的图结构判断","提示词写得足够长","工具数量为 0"]' answer="1" explain="框架把终止条件固化在图结构里，这正是它比裸循环可靠的地方；额外预算仍需 middleware 补上。" />
+<Quiz no="S-061" q="条件边判断「无 `tool_calls` → END」，这说明终止条件本质上是？" :options='["模型自己决定不说话","程序化的图结构判断","提示词写得足够长","工具数量为 0"]' answer="1" explain="框架把终止条件固化在图结构里，这正是它比裸循环可靠的地方；额外预算仍需 middleware 补上。" />
 
 **一次 invoke 的五个时刻与可观察事件**
 
 | 时刻 | 图内位置 | Trace 事件 |
 | --- | --- | --- |
-| 1 | 入口 → 模型节点 | model.call 请求 |
-| 2 | 模型节点 → 条件边 | model.call 响应 |
-| 3 | 条件边 → 工具节点 | tool.call 开始 |
-| 4 | 工具节点 → 模型节点 | tool.call 结果 + 回注 |
-| 5 | 条件边 → END | verify + run.finished |
+| 1 | 入口 → 模型节点 | `model.call` 请求 |
+| 2 | 模型节点 → 条件边 | `model.call` 响应 |
+| 3 | 条件边 → 工具节点 | `tool.call` 开始 |
+| 4 | 工具节点 → 模型节点 | `tool.call` 结果 + 回注 |
+| 5 | 条件边 → END | verify + `run.finished` |
 
-<Callout type="idea" title="别把 streamMode 当日志" text="messages 模式给的是生成内容，updates 模式给的是节点状态变化。思考过程可视化用后者，逐字输出用前者；两者混用会让前端重复渲染或漏掉工具节点。" />
+<Callout type="idea" title="别把 `streamMode` 当日志" text="messages 模式给的是生成内容，updates 模式给的是节点状态变化。思考过程可视化用后者，逐字输出用前者；两者混用会让前端重复渲染或漏掉工具节点。" />

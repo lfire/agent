@@ -19,7 +19,7 @@ description: 能定义记忆写入规则，避免把噪声与敏感信息沉淀�
 
 宁可少记，不要错记。删除与修正一条被污染的长期记忆，成本远高于当场多问一句；所以模型推断、权限声明、本次任务的中间结果，默认全部拒绝写入。
 
-待审队列可以是一张极简表：candidate_id、kind、value、source_run_id、evidence_count、status(proposed/approved/rejected)、reviewed_by。任务收束时把 status=proposed 的候选批量送审，通过后才写 Store。这样「写入」永远是一个可追溯的动作，而不是散落在对话里的隐式副作用；审计时按 status 一查就知道哪些事实被谁批准过。
+待审队列可以是一张极简表：`candidate_id`、kind、value、`source_run_id`、`evidence_count`、`status(proposed/approved/rejected)`、`reviewed_by`。任务收束时把 status=proposed 的候选批量送审，通过后才写 Store。这样「写入」永远是一个可追溯的动作，而不是散落在对话里的隐式副作用；审计时按 status 一查就知道哪些事实被谁批准过。
 
 宁可少记，不要错记。删除与修正一条被污染的长期记忆，成本远高于当场多问一句。所以默认拒绝模型推断、权限声明与中间结果，只接受用户明确陈述且可去重的事实。
 
@@ -29,7 +29,7 @@ description: 能定义记忆写入规则，避免把噪声与敏感信息沉淀�
 
 值得写：用户显式声明的稳定偏好、经确认的事实、跨任务复用的领域约定。不该写：本轮中间结果、一次性上下文、模型推测的语气、任何带身份或权限含义的字段。写入动作应发生在**任务边界**而不是每轮对话之后：运行时只把候选放进待审队列，任务收束时统一去重、校验来源与置信度，再由人或规则决定是否落库。
 
-读取错了只影响一次回答；写入错了会在之后所有会话里持续生效，而且很难被发现。所以待审队列要有明确状态：candidate_id、kind、value、source_run_id、evidence_count、status(proposed/approved/rejected)、reviewed_by。任务收束时批量送审，通过后才写 Store；「写入」因此永远是一个可追溯的动作，而不是散落在对话里的隐式副作用。
+读取错了只影响一次回答；写入错了会在之后所有会话里持续生效，而且很难被发现。所以待审队列要有明确状态：`candidate_id`、kind、value、`source_run_id`、`evidence_count`、`status(proposed/approved/rejected)`、`reviewed_by`。任务收束时批量送审，通过后才写 Store；「写入」因此永远是一个可追溯的动作，而不是散落在对话里的隐式副作用。
 
 **候选队列与批量送审**
 
@@ -47,7 +47,7 @@ async function flush() {
 }
 ```
 
-> evidence_count ≥ 2 是「同一事实在多个不同任务上重复出现」的最小实现，见第 076 讲沉淀门槛。
+> `evidence_count` ≥ 2 是「同一事实在多个不同任务上重复出现」的最小实现，见第 076 讲沉淀门槛。
 
 ## 队列也要会遗忘
 

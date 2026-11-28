@@ -13,9 +13,9 @@ description: 能实现可等待、可驳回、可恢复的人工节点，并把�
 
 中断恢复最容易漏的是审批意见：只记录 approved=true 不够，还要带上审批人、时间与修改意见，并写回领域状态，否则局部重做时不知道该按哪一版要求改。
 
-interruptBefore: ['approve'] 让图在审批节点前停下，返回 __interrupt__ 与待审内容。待审载荷至少要有：产物引用、当前版本、申请原因、可选项（批准 / 驳回 / 修改意见）、以及超时后的终态。
+`interruptBefore`: `['approve']` 让图在审批节点前停下，返回 `__interrupt__` 与待审内容。待审载荷至少要有：产物引用、当前版本、申请原因、可选项（批准 / 驳回 / 修改意见）、以及超时后的终态。
 
-审批通过后用同一个 thread_id 与 Command({ resume: { approved, comment } }) 恢复，而不是新开一次运行。审批结果要写回领域状态，带上审批人、时间与修改意见——只记 approved=true 不够，局部重做时不知道该按哪一版要求改。
+审批通过后用同一个 `thread_id` 与 `Command({ resume: { approved, comment } })` 恢复，而不是新开一次运行。审批结果要写回领域状态，带上审批人、时间与修改意见——只记 approved=true 不够，局部重做时不知道该按哪一版要求改。
 
 还要设计超时分支：三天没人审批，任务不能永远挂在 working，应有明确终态（expired）与提醒记录。前端展示待审内容时，读的是领域状态与产物 URI，不是模型聊天记录。
 
@@ -23,9 +23,9 @@ interruptBefore: ['approve'] 让图在审批节点前停下，返回 __interrupt
 
 ## 一次中断与恢复的完整交互
 
-调用 createWorkflow('r-7').run(0, false)：走到 approve 节点时，把 interrupted={ node:'approve', payload:{ outline:'待审大纲 v1' } } 存下，快照记 cursor=2，返回 { status:'interrupted', interrupt }。前端据此渲染待办卡片并展示大纲。几小时后用户点通过，调用 resume({ approved:true, comment:'可以' })，返回 { thread_id:'r-7', approved, comment, from:2 }，执行器再用 run(2, true) 续做。
+调用 createWorkflow('r-7').run(0, false)：走到 approve 节点时，把 interrupted={ node:`'approve'`, payload:`{ outline:'待审大纲 v1' }` } 存下，快照记 cursor=2，返回 `{ status:'interrupted', interrupt }`。前端据此渲染待办卡片并展示大纲。几小时后用户点通过，调用 `resume({ approved:true, comment:'可以' })`，返回 `{ thread_id:'r-7', approved, comment, from:2 }`，执行器再用 `run(2, true)` 续做。
 
-「可驳回」同样重要：resume({ approved:false }) 后不能只是从 approve 往下走，而要按驳回理由回到 outline 重做（第 069 讲的局部重做）。「可恢复」还要求中断本身可查询：只存在进程内存里的 interrupted 指针，服务一重启待办就消失了——生产里必须持久化，并带过期时间与负责人。
+「可驳回」同样重要：`resume({ approved:false })` 后不能只是从 approve 往下走，而要按驳回理由回到 outline 重做（第 069 讲的局部重做）。「可恢复」还要求中断本身可查询：只存在进程内存里的 interrupted 指针，服务一重启待办就消失了——生产里必须持久化，并带过期时间与负责人。
 
 **中断、恢复、驳回三条路径**
 
@@ -37,13 +37,13 @@ await wf.run(r2.from, true)         // 从 generate 继续，不重做 outline
 // 驳回：wf.resume({ approved: false }) + wf.redo('outline', '补充成本页')
 ```
 
-> resume() 在没有中断时会抛 NOTHING_TO_RESUME——重复点击不会静默产生第二次提交。
+> `resume()` 在没有中断时会抛 `NOTHING_TO_RESUME`——重复点击不会静默产生第二次提交。
 
 ## 把人工节点接进前端的四项数据
 
-前端需要：待办是什么（interrupt.payload）、当前进度（done / cursor）、可执行动作列表（通过 / 驳回 / 带意见重做）、以及超时策略（多久无人处理自动升级）。少第一项，审批人只能盲点；少第三项，驳回只能靠备注文字表达，系统不知道该回哪个节点。
+前端需要：待办是什么（`interrupt.payload`）、当前进度（done / cursor）、可执行动作列表（通过 / 驳回 / 带意见重做）、以及超时策略（多久无人处理自动升级）。少第一项，审批人只能盲点；少第三项，驳回只能靠备注文字表达，系统不知道该回哪个节点。
 
-事件侧用 STATE_DELTA 把 working → input-required 与 input-required → working 两次迁移都推给前端，并带 run_id 与 step；断线时 replay(from) 补齐。第 088 讲的 AG-UI 事件流、第 071 讲的通知，都是这套数据的传输层。
+事件侧用 `STATE_DELTA` 把 working → input-required 与 input-required → working 两次迁移都推给前端，并带 `run_id` 与 step；断线时 `replay(from)` 补齐。第 088 讲的 AG-UI 事件流、第 071 讲的通知，都是这套数据的传输层。
 
 <AgentLoop title="带人工节点的执行轨迹" :steps='[{"kind":"action","label":"生成大纲","detail":"产物写入 Workspace，等待审核"},{"kind":"human","label":"interruptBefore: approve","detail":"图暂停，返回 __interrupt__ 与待审内容"},{"kind":"observation","label":"主管批准并附修改意见","detail":"外部系统以 thread_id 恢复执行"},{"kind":"replan","label":"只重做受影响的两个章节","detail":"已完成页面保留"},{"kind":"final","label":"导出文件","detail":"流程结束，状态归档"}]' :budget="8" />
 
@@ -71,7 +71,7 @@ const resumed = await app.invoke(
 
 | 结局 | 状态变更 | 后续动作 |
 | --- | --- | --- |
-| 批准 | awaiting_approval → generating | 按意见局部重做或继续 |
+| 批准 | `awaiting_approval` → generating | 按意见局部重做或继续 |
 | 驳回 | → draft | 只重跑受影响节点 |
 | 超时 | → expired | 发提醒并归档 |
 | 撤销授权 | → canceled | 释放资源并留审计 |

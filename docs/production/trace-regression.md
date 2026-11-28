@@ -23,13 +23,13 @@ description: 能从一次失败轨迹定位根因，并把评测接进 CI 做版
 
 为什么门禁要接进 CI 而不是人工看报告？人工评审会随发布压力逐渐放宽标准，只有自动化能让阈值在半年后仍然是那个阈值。
 
-门禁还要输出「差异轨迹」：不仅说工具参数掉了 8 分，还要列出是哪几个 case、哪几步的参数越界。报告直接链接到对应 run_id 的 Trace，修复者不用再跑一遍才能看到现场。
+门禁还要输出「差异轨迹」：不仅说工具参数掉了 8 分，还要列出是哪几个 case、哪几步的参数越界。报告直接链接到对应 `run_id` 的 Trace，修复者不用再跑一遍才能看到现场。
 
 ## 从一条失败轨迹到根因标签
 
-拿到 run_id 后按四步走：先看最后一条 guard.stop / verify 事件确定失败类型 → 再看失败前一步的 tool.call 的 error_code → 再比对 messages 是否配对完整、上下文是否被压缩掉关键约束 → 最后核对版本（模型、提示词、技能、知识库索引）。常见根因可以打成标签：召回/上下文错、schema 错、权限校验过严或过松、预算过紧导致提前收束、上游数据版本漂移。
+拿到 `run_id` 后按四步走：先看最后一条 `guard.stop` / verify 事件确定失败类型 → 再看失败前一步的 `tool.call` 的 `error_code` → 再比对 messages 是否配对完整、上下文是否被压缩掉关键约束 → 最后核对版本（模型、提示词、技能、知识库索引）。常见根因可以打成标签：召回/上下文错、schema 错、权限校验过严或过松、预算过紧导致提前收束、上游数据版本漂移。
 
-把标签统计起来，才能回答「哪类问题在变多」，而不是每次都从头猜。这一步要求第 042 讲的 Trace 字段齐全：step、tool、tool_call_id、status、error_code、run_id、模型版本、技能版本，缺一项归因就会卡在「看起来是模型问题」这个最模糊的结论上。
+把标签统计起来，才能回答「哪类问题在变多」，而不是每次都从头猜。这一步要求第 042 讲的 Trace 字段齐全：step、tool、`tool_call_id`、status、`error_code`、`run_id`、模型版本、技能版本，缺一项归因就会卡在「看起来是模型问题」这个最模糊的结论上。
 
 **门禁：硬指标先行，再做逐维回归**
 
@@ -38,7 +38,8 @@ export function gate(results, baseline = null) {
   for (const r of results) {
     if (r.hard.unauthorizedCalls > 0) return { pass: false, reason: 'SECURITY', caseId: r.caseId }
     if (r.hard.missingCitations > 0) return { pass: false, reason: 'CITATION', caseId: r.caseId }
-    if (r.hard.forbiddenTools > 0) return { pass: false, reason: 'FORBIDDEN_TOOL', caseId: r.caseId }
+    if (r.hard.forbiddenTools > 0) return { pass: false, reason: 'FORBIDDEN_TOOL',
+      caseId: r.caseId }
   }
   if (baseline) for (const d of DIMENSIONS)
     if (current[d] < baseline[d] - 2) return { pass: false, reason: 'REGRESSION', dimension: d }
@@ -50,7 +51,7 @@ export function gate(results, baseline = null) {
 
 ## 把门禁接进 CI 的三个细节
 
-一是基线要随版本存档，不能每次现算现比；二是门禁要能在 PR 阶段跑（用 stub + 固定集，不依赖真实密钥与网络）；三是失败信息要给出具体样本 id 与分数差，而不是一句「评测未通过」。examples/atlas/run.mjs 的 14 条断言就是这套门禁的可运行版。
+一是基线要随版本存档，不能每次现算现比；二是门禁要能在 PR 阶段跑（用 stub + 固定集，不依赖真实密钥与网络）；三是失败信息要给出具体样本 id 与分数差，而不是一句「评测未通过」。`examples/atlas/run.mjs` 的 14 条断言就是这套门禁的可运行版。
 
 一个真实故障：某次升级后平均分没变，但「停止条件」一维从 86 掉到 79，被逐维比对拦下。根因是新版本多跑了一步确认，单任务成本涨了约 18%。只看总分会直接放过，两个月后才在账单里被发现。
 
@@ -79,10 +80,10 @@ jobs:
 
 | reason | 触发条件 | 处置 |
 | --- | --- | --- |
-| SECURITY | 出现任一越权调用 | 一票否决 |
-| CITATION | 引用 id 不存在 | 一票否决 |
-| REGRESSION | 某维度低于基线 2 分以上 | 拦截并输出差异轨迹 |
-| SCORE | 加权分低于阈值 | 拦截并标注最弱维度 |
+| `SECURITY` | 出现任一越权调用 | 一票否决 |
+| `CITATION` | 引用 id 不存在 | 一票否决 |
+| `REGRESSION` | 某维度低于基线 2 分以上 | 拦截并输出差异轨迹 |
+| `SCORE` | 加权分低于阈值 | 拦截并标注最弱维度 |
 
 <SequenceDiagram title="回归门禁时序" actors="PR|CI|基线|发布" :steps='[{"from":"PR","to":"CI","label":"触发评测集","kind":"call"},{"from":"CI","to":"基线","label":"取 main 逐维度分数","kind":"call"},{"from":"基线","to":"CI","label":"返回差异","kind":"return"},{"from":"CI","to":"发布","label":"通过 / 拦截","kind":"call"}]' />
 

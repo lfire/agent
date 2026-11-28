@@ -17,21 +17,21 @@ description: 能解释 Runnable 接口为什么让组件可以任意组合
 
 模型、提示词模板、解析器、检索器都实现 Runnable，于是同一个 invoke / batch / stream 可以作用在任意节点上。第一个好处是可单测：链出问题时把某个节点单独 invoke，打印中间快照，不必把整条链当黑盒重跑。
 
-第二个好处是配置透传：callbacks、tags、超时、maxConcurrency 沿链传递，Trace 与回调可以统一挂载在一处，而不是每个组件各写一份。第三个好处是组合：prompt.pipe(model).pipe(parser) 把三段职责显式串起来，替换任意一段不影响其它段。
+第二个好处是配置透传：callbacks、tags、超时、`maxConcurrency` 沿链传递，Trace 与回调可以统一挂载在一处，而不是每个组件各写一份。第三个好处是组合：prompt.pipe(model).pipe(parser) 把三段职责显式串起来，替换任意一段不影响其它段。
 
-代价是抽象层会藏住中间状态。调试习惯要跟着变：先在每个节点后打印一次快照，再看链尾输出；batch 一定要显式设 maxConcurrency，默认并发可能一次打满外部 API 配额，收获一堆 429。
+代价是抽象层会藏住中间状态。调试习惯要跟着变：先在每个节点后打印一次快照，再看链尾输出；batch 一定要显式设 `maxConcurrency`，默认并发可能一次打满外部 API 配额，收获一堆 429。
 
-自定义 Runnable 只需实现 invoke(input, config)：把输入转成上游需要的形状、调用下层、把结果包装回约定格式，并把 tags 与 callbacks 透传。写完后单独 invoke 一次，断言输出 schema 不变，再挂进链里跑 batch 与 stream。三个模式都过了，这个组件才算真的符合协议。
+自定义 Runnable 只需实现 `invoke(input, config)`：把输入转成上游需要的形状、调用下层、把结果包装回约定格式，并把 tags 与 callbacks 透传。写完后单独 invoke 一次，断言输出 schema 不变，再挂进链里跑 batch 与 stream。三个模式都过了，这个组件才算真的符合协议。
 
-批量调用要显式设 maxConcurrency：默认并发可能一次打满外部 API 配额，batch 看起来更快，实际收获一堆 429。把 batch 大小与并发上限一起写进配置，才能和第 045 讲的执行预算对上。
+批量调用要显式设 `maxConcurrency`：默认并发可能一次打满外部 API 配额，batch 看起来更快，实际收获一堆 429。把 batch 大小与并发上限一起写进配置，才能和第 045 讲的执行预算对上。
 
 配置透传也要防泄漏：callbacks 里若挂了打印完整请求体的调试回调，上线后会把密钥写进日志。给回调加环境开关，生产环境只允许结构化摘要。把这条写进组件封装层，比靠每个调用点自觉更可靠。
 
 ## Runnable 为什么能让组件任意组合
 
-核心不是某个基类，而是一个**统一调用约定**：每个组件都实现 invoke(input, options) → output，并可选地提供 stream / batch / transform。只要遵守这个约定，提示词模板、模型、输出解析器、检索器、甚至一个普通函数都能串成同一条链，因为它们对上下游而言长得一样。
+核心不是某个基类，而是一个**统一调用约定**：每个组件都实现 `invoke(input, options)` → output，并可选地提供 stream / batch / transform。只要遵守这个约定，提示词模板、模型、输出解析器、检索器、甚至一个普通函数都能串成同一条链，因为它们对上下游而言长得一样。
 
-一个具体例子：promptTemplate.invoke({ question }) 返回 messages；model.invoke(messages) 返回 AIMessage；parser.invoke(AIMessage) 返回字符串。三者类型不同，但都满足 invoke 约定，因此可以被同一个 `|` 管道连接。第 059 讲的 LCEL 就是把这个约定变成可组合的语法。
+一个具体例子：`promptTemplate.invoke({ question })` 返回 messages；`model.invoke(messages)` 返回 AIMessage；`parser.invoke(AIMessage)` 返回字符串。三者类型不同，但都满足 invoke 约定，因此可以被同一个 `|` 管道连接。第 059 讲的 LCEL 就是把这个约定变成可组合的语法。
 
 **统一约定下的三个组件**
 
@@ -48,9 +48,9 @@ const parser = { invoke: (msg) => String(msg.content ?? '').trim() }
 
 ## 统一约定的代价在哪
 
-把万物塞进 invoke(input) → output，会让「需要多个输入源」「需要中途暂停」「需要访问历史状态」的组件变得别扭。比如人工审批要等待几小时，就不是一次 invoke 能表达的；这也是第 065 讲要区分「一次请求」与「一个可暂停的业务对象」的原因。
+把万物塞进 `invoke(input)` → output，会让「需要多个输入源」「需要中途暂停」「需要访问历史状态」的组件变得别扭。比如人工审批要等待几小时，就不是一次 invoke 能表达的；这也是第 065 讲要区分「一次请求」与「一个可暂停的业务对象」的原因。
 
-另一个代价是错误被抽象掉：管道里某一环抛错，若框架统一包装成 ChainError 而没保留原始 error_code，第 047 讲的恢复策略表就无从按类型分支。选型时要专门验证：框架的错误对象里能否拿到自定义 code 与 retryable 字段。
+另一个代价是错误被抽象掉：管道里某一环抛错，若框架统一包装成 ChainError 而没保留原始 `error_code`，第 047 讲的恢复策略表就无从按类型分支。选型时要专门验证：框架的错误对象里能否拿到自定义 code 与 retryable 字段。
 
 **同一接口，三种用法**
 
@@ -79,4 +79,4 @@ for await (const chunk of await chain.stream({ question: '解释 MCP' })) {
 
 <ConceptDiagram type="flow3" title="Runnable 的三种调用" labels="invoke 单次|batch 批量|stream 流式" caption="统一接口是回调、Trace 与中间件能插入的前提" />
 
-<Callout type="warn" title="只看链尾输出" text="只看链尾输出，中间节点被抽象藏住，排错只能靠猜；batch 不设 maxConcurrency，一次就会打满外部配额收一堆 429。" />
+<Callout type="warn" title="只看链尾输出" text="只看链尾输出，中间节点被抽象藏住，排错只能靠猜；batch 不设 `maxConcurrency`，一次就会打满外部配额收一堆 429。" />

@@ -29,7 +29,7 @@ description: 能审查一份工具清单，指出会引发幻觉、越权或死�
 
 ## 四个反模式，逐个写成重写前后
 
-反模式一：名字含糊。do_stuff(params) 改成 query_order_by_id(id)——模型选错工具的概率直接下降。反模式二：一个工具干两件事。manage_order(action, id, data) 里 action 有四种取值，改成 query_order / refund / cancel 三个独立工具，schema 才能表达约束。反模式三：让模型算数。把「根据单价和数量算总价」交给模型，改成 calculate_total(unit_price, qty) 由代码计算并返回值。反模式四：错误信息写成人话。「出错了」改成 { code:'INVALID_PARAM', message:'id 必须是字符串', retryable:true }。
+反模式一：名字含糊。`do_stuff`(params) 改成 `query_order_by_id`(id)——模型选错工具的概率直接下降。反模式二：一个工具干两件事。`manage_order`(action, id, data) 里 action 有四种取值，改成 `query_order` / refund / cancel 三个独立工具，schema 才能表达约束。反模式三：让模型算数。把「根据单价和数量算总价」交给模型，改成 `calculate_total`(`unit_price`, qty) 由代码计算并返回值。反模式四：错误信息写成人话。「出错了」改成 `{ code:'INVALID_PARAM', message:'id 必须是字符串', retryable:true }`。
 
 还有一类隐蔽反模式：description 里写「如果失败请重试五次」。重试策略属于 Runtime，不属于工具声明；写进提示词等于把控制权交给模型，预算和审计同时失效。审查一份工具清单时，按「名字 / 入参 / 副作用 / 错误 / 权限 / 幂等」六列过一遍，比凭感觉找问题快得多。
 
@@ -52,7 +52,7 @@ register('refund', {
 
 ## 审查清单怎么用在自己的项目上
 
-拿现有工具清单，逐条问六句：这个名字能否让没读过代码的人猜对用途？每个参数是否有类型、是否有 required、是否关掉了 additionalProperties？这个工具有没有写副作用，有的话幂等键在哪？错误是否返回结构化 code 与 retryable？scope 是否按最小权限设置？description 里有没有混入重试、循环、审批这类本该由 Runtime 管的事？
+拿现有工具清单，逐条问六句：这个名字能否让没读过代码的人猜对用途？每个参数是否有类型、是否有 required、是否关掉了 `additionalProperties`？这个工具有没有写副作用，有的话幂等键在哪？错误是否返回结构化 code 与 retryable？scope 是否按最小权限设置？description 里有没有混入重试、循环、审批这类本该由 Runtime 管的事？
 
 六问都过之后再做一次实证：把清单交给模型，用 20 条边界请求（缺参、多字段、跨租户、超大输入）跑一遍，统计选错工具与参数错误的次数。这个数字就是第 097 讲「工具选择」「工具参数」两维评分的来源。只做静态审查不做回放，很容易漏掉「两个工具 description 太像导致混淆」这类问题。
 
@@ -68,9 +68,9 @@ register('refund', {
 
 | 工具 | 必须限制 | 禁止 |
 | --- | --- | --- |
-| file_read | 根目录 resolve 前缀、返回长度上限 | 读 .env / 密钥文件 |
-| file_write | 目录白名单、幂等键 | 写工作区外 |
-| run_shell | 命令白名单、超时、无凭据 | 任意命令、挂载宿主环境 |
-| http_request | 域名白名单、方法白名单 | 把敏感字段拼进出站 URL |
+| `file_read` | 根目录 resolve 前缀、返回长度上限 | 读 .env / 密钥文件 |
+| `file_write` | 目录白名单、幂等键 | 写工作区外 |
+| `run_shell` | 命令白名单、超时、无凭据 | 任意命令、挂载宿主环境 |
+| `http_request` | 域名白名单、方法白名单 | 把敏感字段拼进出站 URL |
 
 <KnowledgeCard title="先把工具治理好" points="单一职责 + 严谨 schema|身份由服务端注入|错误分类回传|写操作幂等" pitfalls="万能工具|把参数约束写进提示词而不是 schema" summary="先把工具治理好，再谈模型能力。" />

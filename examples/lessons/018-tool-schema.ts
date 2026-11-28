@@ -11,7 +11,8 @@
     type: 'object',
     properties: {
       order_id: { type: 'string', pattern: '^[0-9]{4,12}$', description: '订单号，纯数字' },
-      fields: { type: 'array', items: { type: 'string', enum: ['status', 'shipped_at', 'carrier'] } }
+      fields: { type: 'array', items: { type: 'string', enum: ['status', 'shipped_at',
+        'carrier'] } }
     },
     required: ['order_id'],
     additionalProperties: false

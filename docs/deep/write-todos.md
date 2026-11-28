@@ -13,7 +13,7 @@ description: 能用显式任务清单驱动深度任务，并解释它与「隐�
 
 **隐式计划 vs 显式清单**
 
-| 维度 | 隐式 | write_todos |
+| 维度 | 隐式 | `write_todos` |
 | --- | --- | --- |
 | 可见性 | 藏在推理里 | 文件可查、可 diff |
 | 跨重启 | 丢失 | 随 Workspace 恢复 |
@@ -22,11 +22,11 @@ description: 能用显式任务清单驱动深度任务，并解释它与「隐�
 
 ## todos 的粒度决定委派成本
 
-todos.md 可以是一份极简清单：`- [x] t1 查政策 | owner: research | artifact: policy.md v2`、`- [ ] t2 写第 3 章 | needs: t1 | budget: 6 steps`。主 Agent 每轮读它、勾选完成项、按 needs 决定下一个可委派的 todo。
+`todos.md` 可以是一份极简清单：`- [x] t1 查政策 | owner: research | artifact: policy.md v2`、`- [ ] t2 写第 3 章 | needs: t1 | budget: 6 steps`。主 Agent 每轮读它、勾选完成项、按 needs 决定下一个可委派的 todo。
 
 评测时断言三件事：completed / total 的完成率、返工次数是否超过上限、以及每个 todo 是否都有对应产物 URI。计划写成文件后，这些断言不需要解析模型的内部推理，直接读文件即可。
 
-把完成率断言写具体：todos.md 里 8 项，结束时 completed ≥ 7、每项都有 artifact URI、返工次数 ≤ 2、没有 status=running 的残留项。四条都能从文件与 Trace 直接算出。计划写成文件最大的收益就在这里：验收不需要解析模型的内心推理。
+把完成率断言写具体：`todos.md` 里 8 项，结束时 completed ≥ 7、每项都有 artifact URI、返工次数 ≤ 2、没有 status=running 的残留项。四条都能从文件与 Trace 直接算出。计划写成文件最大的收益就在这里：验收不需要解析模型的内心推理。
 
 todos 文件还有一个隐藏好处：它让「重规划」变得可 diff。计划留在模型推理里时，改了什么只能靠复述；写进文件后，version 从 2 到 3 的差异能直接看出来是哪两项被标回 pending、哪些产物被保留。把这份额 diff 附在 Trace 的重规划事件里，复盘时不用再猜模型当时为什么改主意。
 
@@ -36,7 +36,7 @@ todos 还要有「阻塞原因」字段：某项停在 running 超过 N 步就�
 
 ## 显式任务清单与隐式计划差在哪
 
-隐式计划：模型在 Thought 里写「我先查 A，再查 B」，但这串文字只是生成内容，没有任何程序会检查 B 到底做没做。显式清单：write_todos 产出一个结构化数组 [{ id:1, task:'查订单', status:'done' }, { id:2, task:'核对政策', status:'in_progress' }, { id:3, task:'给出结论', status:'pending' }]，每完成一步由代码更新 status，收束前断言所有项为 done。
+隐式计划：模型在 Thought 里写「我先查 A，再查 B」，但这串文字只是生成内容，没有任何程序会检查 B 到底做没做。显式清单：`write_todos` 产出一个结构化数组 [`{ id:1, task:'查订单', status:'done' }`, `{ id:2, task:'核对政策', status:'in_progress' }`, `{ id:3, task:'给出结论', status:'pending' }`]，每完成一步由代码更新 status，收束前断言所有项为 done。
 
 差别在长任务里才明显：20 步任务跑到第 14 步时，隐式计划早已被上下文稀释，模型开始漏项；显式清单每一步都会被重新注入，且进度可被前端展示。第 043 讲的 Plan State、第 065 讲的工作流状态，本质上都是这个结构的不同粒度。
 
@@ -65,7 +65,7 @@ DeepAgents 这类深度智能体的价值不在模型更强，而在把规划、
 
 **隐式计划与显式清单的四项对比**
 
-| 维度 | 隐式 | write_todos |
+| 维度 | 隐式 | `write_todos` |
 | --- | --- | --- |
 | 可见性 | 藏在推理里 | 文件可查、可 diff |
 | 跨重启 | 丢失 | 随 Workspace 恢复 |

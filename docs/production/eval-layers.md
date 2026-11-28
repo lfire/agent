@@ -31,9 +31,9 @@ L11 的系统能看图算数了；L12 回答最后一个问题：怎么证明它
 
 ## 把「做得对不对」拆成六个独立分数
 
-examples/atlas/eval.mjs 里 DIMENSIONS = ['最终答案','工具选择','工具参数','执行步骤','停止条件','任务结果']。一次任务可能答案对但工具选错（蒙对的）、工具选对但参数错（查了别人的订单）、参数对但步骤冗余（多花三轮）、步骤对但没停（继续烧钱）、都对了但声称的动作没真发生。六维分别打分，才能定位是哪一层退化。
+`examples/atlas/eval.mjs` 里 `DIMENSIONS` = ['最终答案','工具选择','工具参数','执行步骤','停止条件','任务结果']。一次任务可能答案对但工具选错（蒙对的）、工具选对但参数错（查了别人的订单）、参数对但步骤冗余（多花三轮）、步骤对但没停（继续烧钱）、都对了但声称的动作没真发生。六维分别打分，才能定位是哪一层退化。
 
-scoreCase(c, observed) 返回一个对象：scores 是六维分数，hard 是三项硬指标 { unauthorizedCalls, missingCitations, forbiddenTools }。这个结构说明一个关键设计：**分数可以讨论，硬指标没有商量余地**。gate() 会先检查 hard，任一不为 0 就直接返回 SECURITY / CITATION / FORBIDDEN_TOOL，连平均分都不算。
+`scoreCase(c, observed)` 返回一个对象：scores 是六维分数，hard 是三项硬指标 `{ unauthorizedCalls, missingCitations, forbiddenTools }`。这个结构说明一个关键设计：**分数可以讨论，硬指标没有商量余地**。`gate()` 会先检查 hard，任一不为 0 就直接返回 `SECURITY` / `CITATION` / `FORBIDDEN_TOOL`，连平均分都不算。
 
 **六维分数 + 三项硬指标**
 
@@ -55,7 +55,7 @@ export function scoreCase(c, observed) {
 
 ## 为什么必须有硬门禁
 
-假设 50 条样本里 49 条完美、1 条越权读到了别的租户数据，六维平均分仍有 98 分——平均分会把安全事故完全掩盖。所以 unauthorizedCalls、missingCitations、forbiddenTools 必须单独设、单独断言、单独零容忍，不参与加权。
+假设 50 条样本里 49 条完美、1 条越权读到了别的租户数据，六维平均分仍有 98 分——平均分会把安全事故完全掩盖。所以 `unauthorizedCalls`、`missingCitations`、`forbiddenTools` 必须单独设、单独断言、单独零容忍，不参与加权。
 
 第 039 讲的引用校验、第 100 讲的红队、第 101 讲的权限矩阵，最终都汇到这三个字段上。评测体系的价值不在于给出一个漂亮总分，而在于**让任何一类不可接受的失败都无法被平均分稀释**。
 

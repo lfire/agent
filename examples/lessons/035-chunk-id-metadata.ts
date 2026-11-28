@@ -7,7 +7,8 @@
 const chunk_id = hash([doc.id, doc.version, c.heading, c.text].join('|'));
 await index.upsert({
   id: chunk_id, vector: await embed(c.text),
-  metadata: { doc_id: doc.id, version: doc.version, acl: doc.acl, source: doc.uri, updated_at: Date.now() }
+  metadata: { doc_id: doc.id, version: doc.version, acl: doc.acl, source: doc.uri,
+    updated_at: Date.now() }
 });
 // 检索时权限过滤必须在向量检索条件里，而不是拿到结果后再丢弃
 const hits = await index.query({ vector: q, topK: 8, filter: `acl contains '${tenantId}'` });

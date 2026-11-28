@@ -41,9 +41,9 @@ Agent State：这一轮模型上下文，包含 messages、当前工具结果、
 
 ## 三层之间的接口只传 id，不传大对象
 
-Agent State 需要产物时，传 artifact_path 而不是整份 20 页内容；Workflow State 需要业务数据时，传 order_id 让领域服务自己查，不要在快照里存一份金额副本。副本会带来两个问题：数据漂移（业务侧改了金额，快照里还是旧的）与权限穿透（能读快照的人顺带看到了不该看的字段）。
+Agent State 需要产物时，传 `artifact_path` 而不是整份 20 页内容；Workflow State 需要业务数据时，传 `order_id` 让领域服务自己查，不要在快照里存一份金额副本。副本会带来两个问题：数据漂移（业务侧改了金额，快照里还是旧的）与权限穿透（能读快照的人顺带看到了不该看的字段）。
 
-这条约束和第 077 讲 Workspace、第 049 讲四层状态是同一件事：让每层只持有**引用与状态**，事实留在各自的权威来源。检查一下 examples/atlas/workflow.mjs 的 snapshots——里面只有 done、cursor、version，没有任何业务数据，正是这个原则的极简示范。
+这条约束和第 077 讲 Workspace、第 049 讲四层状态是同一件事：让每层只持有**引用与状态**，事实留在各自的权威来源。检查一下 `examples/atlas/workflow.mjs` 的 snapshots——里面只有 done、cursor、version，没有任何业务数据，正是这个原则的极简示范。
 
 **快照里只放状态，不放业务副本**
 
@@ -56,7 +56,7 @@ snapshots.set(runId, {
 // 金额、客户名等由领域服务按 order_id 现查，不进快照
 ```
 
-> artifact_refs 带版本，第 069 讲的局部重做才知道下游该用哪一版。
+> `artifact_refs` 带版本，第 069 讲的局部重做才知道下游该用哪一版。
 
 <Quiz no="S-066" q="「单笔退款上限 500 元」应该实现在哪一层？" :options='["system 提示词","工具描述","领域服务的强校验","模型输出的 JSON Schema"]' answer="2" explain="金额与权限是业务不变量，必须由领域层强制校验，模型只能提出请求。" />
 

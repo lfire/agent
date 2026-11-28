@@ -11,17 +11,17 @@ description: 能为写操作设计幂等键，并区分重试、重复调用与�
 
 ## 幂等键由业务语义生成
 
-只读工具天然幂等；写工具需要一个由业务语义生成的 idempotency_key（例如 用户ID + 动作 + 业务主键 + 任务ID），服务端在事务里用唯一索引去重。
+只读工具天然幂等；写工具需要一个由业务语义生成的 `idempotency_key`（例如 用户ID + 动作 + 业务主键 + 任务ID），服务端在事务里用唯一索引去重。
 
 注意重试与重复请求不同：前者是同一意图因失败再次发起，应命中同一个 key；后者是用户真的想再来一次，需要新的 key。把两者混在一起，会导致退款退两次或漏退。
 
-退款这个动作，合适的 key 是 `userId + action + orderId + taskId`：同一个任务里重复提出「给 9527 退 299」会命中同一个 key，服务端直接返回首次结果；用户真的发起第二次独立退款，则因为 taskId 不同而生成新 key。
+退款这个动作，合适的 key 是 `userId + action + orderId + taskId`：同一个任务里重复提出「给 9527 退 299」会命中同一个 key，服务端直接返回首次结果；用户真的发起第二次独立退款，则因为 `taskId` 不同而生成新 key。
 
-如果每次重试都生成新 UUID，等于把同一意图变成两次独立请求，退款会退两次。反过来如果 key 只由 orderId 组成，用户后来对同一订单发起一笔合法的新退款会被误判为重复。
+如果每次重试都生成新 UUID，等于把同一意图变成两次独立请求，退款会退两次。反过来如果 key 只由 `orderId` 组成，用户后来对同一订单发起一笔合法的新退款会被误判为重复。
 
 实现上应用层判重挡不住并发：两个请求同时查不到 key 就会同时执行。最后一道防线是数据库唯一索引，在事务里把「副作用记录 + 业务写入」一起提交。结果未知时先查状态再决定是否重试，不要盲目重发。
 
-幂等表的最小结构：key VARCHAR PRIMARY KEY、result_json TEXT、created_at、owner_run_id。写入与业务更新必须在同一事务；查询命中时直接返回 result_json，不再执行业务分支。定期清理只删 created_at 早于留存期的记录，且不能删仍有关联任务引用的 key，否则一次延迟到达的重试会被当成新请求。
+幂等表的最小结构：key `VARCHAR` `PRIMARY` KEY、`result_json` TEXT、`created_at`、`owner_run_id`。写入与业务更新必须在同一事务；查询命中时直接返回 `result_json`，不再执行业务分支。定期清理只删 `created_at` 早于留存期的记录，且不能删仍有关联任务引用的 key，否则一次延迟到达的重试会被当成新请求。
 
 为什么要幂等键，而不是在提示词里让模型别重复？重复提出同一动作是模型的正常行为，无法靠约束消除；只能让「重复执行」在服务端无害。
 
@@ -29,9 +29,9 @@ description: 能为写操作设计幂等键，并区分重试、重复调用与�
 
 ## 一次退款被重复提出时会发生什么
 
-examples/atlas/tools.mjs 里有一个模块级的 `const effects = new Map()`，execute() 对写操作先算 key = call.idempotencyKey || `${ctx.runId}:${call.name}:${JSON.stringify(safe)}`，若 effects 里已有这个 key 就直接返回 { ok:true, value:seen, deduped:true }，不再执行 def.run。所以模型第 3 步和第 5 步都提出 refund({id:'9527',amount:299}) 时，账上只会发生一次退款，第二次返回值多一个 deduped 标记。
+`examples/atlas/tools.mjs` 里有一个模块级的 `const effects = new Map()`，`execute()` 对写操作先算 key = `call.idempotencyKey` || `${ctx.runId}:${call.name}:${JSON.stringify(safe)}`，若 effects 里已有这个 key 就直接返回 `{ ok:true, value:seen, deduped:true }`，不再执行 `def.run`。所以模型第 3 步和第 5 步都提出 `refund({id:'9527',amount:299})` 时，账上只会发生一次退款，第二次返回值多一个 deduped 标记。
 
-key 的构造值得细看：包含 runId，意味着同一次运行内相同参数才被去重；不同运行（用户重新点了「再试一次」）会生成新 key，因此**跨运行**仍要靠业务侧的真实幂等键（例如订单号+业务流水号）。混淆这两层是常见事故：只在内存 Map 里做了去重，服务重启后同一个请求重放，退款又执行了一遍。
+key 的构造值得细看：包含 `runId`，意味着同一次运行内相同参数才被去重；不同运行（用户重新点了「再试一次」）会生成新 key，因此**跨运行**仍要靠业务侧的真实幂等键（例如订单号+业务流水号）。混淆这两层是常见事故：只在内存 Map 里做了去重，服务重启后同一个请求重放，退款又执行了一遍。
 
 **执行前的幂等短路**
 

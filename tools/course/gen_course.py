@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -32,6 +33,92 @@ GENERATED = DOCS / ".vitepress" / "course" / "generated.ts"
 EXAMPLES = ROOT / "examples" / "lessons"
 ADDENDA = CONTENT / "lesson_addenda.json"
 STAGE_EVIDENCE = json.loads((CONTENT / "stage_evidence.json").read_text(encoding="utf-8"))
+
+# ---- 行内代码标注 ----------------------------------------------------------
+# 正文里出现的技术标识符（文件名 / 字段 / 函数 / 错误码 / 协议方法）必须包反引号，
+# VitePress 才会生成 <code> 并应用行内代码样式。此前 104 讲正文只有约 88 处，
+# 而附录页有 496 处，说明是数据层规范缺失，不是 CSS 问题。
+#
+# 为什么用受控词表而不是泛正则：候选里会切出 angGraph / iniAgent 这类残片，
+# 也会把 JSON / HTTP / ReAct 这类概念词当成代码；且只有 Callout / Quiz /
+# AnswerReview 用 RichText 解析反引号，其它组件是直接插值，乱标会显示成字面符号。
+INLINE_TERMS = json.loads((CONTENT / "inline_code_terms.json").read_text(encoding="utf-8"))["terms"]
+INLINE_RE = re.compile(
+    r"(?<![\w`.])(?:" + "|".join(re.escape(t) for t in INLINE_TERMS) + r")(?![\w`.])"
+)
+
+
+def mark_inline_code(text: str) -> str:
+    """把受控词表里的技术标识符包上行内代码标记；幂等，不破坏已有反引号。"""
+    if not isinstance(text, str) or not text:
+        return text
+    saved: list[str] = []
+
+    def protect(m):
+        saved.append(m.group(0))
+        return f"\x00{len(saved) - 1}\x00"
+
+    s = re.sub(r"`[^`]+`", protect, text)
+    s = INLINE_RE.sub(lambda m: "`" + m.group(0) + "`", s)
+    for i, v in enumerate(saved):
+        s = s.replace(f"\x00{i}\x00", v)
+    return s
+
+
+def mark_section_texts(s: dict) -> None:
+    """只标注会经过 Markdown 编译或 RichText 解析的字段，组件 prop 一律不动。"""
+    k = s.get("kind")
+    if k in ("prose", "chapter"):
+        s["paras"] = [mark_inline_code(p) for p in s.get("paras", [])]
+        if s.get("lead"):
+            s["lead"] = mark_inline_code(s["lead"])
+    if k == "code":
+        for f in ("lead", "note"):
+            if s.get(f):
+                s[f] = mark_inline_code(s[f])
+    if k == "chapter" and isinstance(s.get("code"), dict):
+        c = s["code"]
+        for f in ("title", "note"):
+            if c.get(f):
+                c[f] = mark_inline_code(c[f])
+    if k == "table":
+        s["headers"] = [mark_inline_code(str(h)) for h in s.get("headers", [])]
+        s["rows"] = [[mark_inline_code(str(c)) for c in r] for r in s.get("rows", [])]
+    if k == "callout":  # Callout.vue → RichText
+        for f in ("title", "text"):
+            if s.get(f):
+                s[f] = mark_inline_code(s[f])
+    if k in ("quiz", "predict"):  # Quiz.vue / AnswerReview.vue → RichText
+        for f in ("q", "explain"):
+            if s.get(f):
+                s[f] = mark_inline_code(s[f])
+
+
+# ---- 代码块格式化 ----------------------------------------------------------
+def format_code(lang: str, body: str) -> str:
+    """JSON 统一缩进重排；其余语言把超长行在逗号/运算符后折行，避免横向截断。"""
+    body = body.strip()
+    if lang.lower() in ("json", "jsonc"):
+        try:
+            return json.dumps(json.loads(body), ensure_ascii=False, indent=2)
+        except (ValueError, TypeError):
+            pass  # 含注释或 JSON-RPC 报文示例，保持原样
+    out: list[str] = []
+    for line in body.split("\n"):
+        if len(line) <= 100:
+            out.append(line)
+            continue
+        indent = re.match(r"\s*", line).group(0)
+        pieces = re.split(r"(?<=, )|(?<= && )|(?<= \|\| )", line)
+        buf = ""
+        for p in pieces:
+            if buf and len(buf) + len(p) > 96:
+                out.append(buf.rstrip())
+                buf = indent + "  " + p.lstrip()
+            else:
+                buf += p
+        out.append(buf.rstrip())
+    return "\n".join(out)
 
 EXT = {
     "ts": ".ts", "typescript": ".ts", "js": ".js", "javascript": ".js",
@@ -102,7 +189,7 @@ def render_section(s: dict, lesson: dict) -> str:
         if demo.get("body"):
             if demo.get("title"):
                 out.append(f"**{demo['title']}**")
-            out.append(f"```{demo.get('lang', 'ts')}\n{demo['body'].strip()}\n```")
+            out.append(f"```{demo.get('lang', 'ts')}\n{format_code(demo.get('lang', 'ts'), demo['body'])}\n```")
             if demo.get("note"):
                 out.append(f"> {demo['note']}")
 
@@ -117,7 +204,7 @@ def render_section(s: dict, lesson: dict) -> str:
         if s.get("lead"):
             out.append(s["lead"])
         lang = s.get("lang", "ts")
-        out.append(f"```{lang}\n{s.get('code','').strip()}\n```")
+        out.append(f"```{lang}\n{format_code(lang, s.get('code',''))}\n```")
         if s.get("note"):
             out.append(f"> {s['note']}")
 
@@ -271,6 +358,7 @@ def render_lesson(lesson: dict, stage: dict) -> str:
     # 同讲内多道主动回忆题自动生成不重复的题号
     quiz_count = 0
     for s in lesson.get("sections", []):
+        mark_section_texts(s)
         if s.get("kind") in ("quiz", "predict"):
             quiz_count += 1
             if not s.get("no"):
@@ -458,7 +546,7 @@ def write_examples(all_lessons: list[dict]) -> int:
             f"//   零密钥起步：node examples/starter/run.mjs --stub\n"
             f"// 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。\n\n"
         )
-        path.write_text(header + s.get("code", "").strip() + "\n", encoding="utf-8")
+        path.write_text(header + format_code(lang, s.get("code", "")) + "\n", encoding="utf-8")
         count += 1
     return count
 

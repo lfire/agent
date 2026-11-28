@@ -17,7 +17,7 @@ description: 能用自己的话说清 Agent 与 Chatbot 的分界，并判断一
 
 Chatbot 的路径只有两跳：应用把这句话放进 messages，模型返回一段解释，可能是「通常有三种原因：库存不足、物流延迟、地址异常」。这段话读起来很完整，但它没有触碰任何真实数据，用户拿到后仍然要自己登录后台查。
 
-Agent 的路径至少六跳：模型先判断「需要订单号与物流状态」，应用校验它提出的 query_order 参数，工具返回 { status: 'shipped', carrier: 'SF', shipped_at: '2026-11-21' }，应用把这段结果作为 tool 消息回注，模型再决定要不要补查物流轨迹，最后才给出「11 月 21 日已发出，卡在中转站」这样的结论。
+Agent 的路径至少六跳：模型先判断「需要订单号与物流状态」，应用校验它提出的 `query_order` 参数，工具返回 `{ status: 'shipped', carrier: 'SF', shipped_at: '2026-11-21' }`，应用把这段结果作为 tool 消息回注，模型再决定要不要补查物流轨迹，最后才给出「11 月 21 日已发出，卡在中转站」这样的结论。
 
 两条路径最本质的差别不在回答长短，而在于**中间那次观测结果是否改变了后续决策**。如果模型拿到 shipped 后仍然输出原来那段「三种可能原因」，说明结果没有被真正使用，那依旧是 Chatbot 套了个工具壳。
 
@@ -29,13 +29,13 @@ Agent 的路径至少六跳：模型先判断「需要订单号与物流状态�
 
 上面正文借用了几个后面才细讲的名词，这里先给最小解释，够读懂这一讲就行。messages 是发给模型的有序消息列表，每项带 role 与 content；tool 消息是其中 role 为 tool 的一项，用来把工具结果回注给模型；Trace 是本次运行留下的事件记录，能看到第几步调了什么工具；--stub 是用固定脚本代替真实模型的开关，所以不需要密钥与网络。它们分别在 007、019、042、006 讲展开。
 
-现在只要记住一条：这四个词都指向同一件事，也就是「一次运行里发生过什么」被记录了下来。001 讲要判断的「有没有中间状态」，具体就体现在 messages 变长、Trace 里多出一条工具事件。看懂这一点，下面那条 node examples/starter/run.mjs --stub 的输出就能对上号，不需要先学完四讲再回来。
+现在只要记住一条：这四个词都指向同一件事，也就是「一次运行里发生过什么」被记录了下来。001 讲要判断的「有没有中间状态」，具体就体现在 messages 变长、Trace 里多出一条工具事件。看懂这一点，下面那条 node `examples/starter/run.mjs` --stub 的输出就能对上号，不需要先学完四讲再回来。
 
 ## 把「帮我查订单」跑成一条真实轨迹
 
-光靠定义记不住闭环，直接跑一次。在仓库根目录执行 node examples/starter/run.mjs --stub，输出里会先打印「模式: stub（免密钥、固定脚本）」，然后出现 [步骤 1] 模型提出工具调用 → [步骤 2] 模型收束；事实校验：本次成功工具调用 1 次，最后是执行轨迹：#0 model.call、#0 tool.call echo ok、#1 model.call，以及 run_id 与累计 tokens。这五行就是判别 Agent 的证据链：模型调用过、工具真的执行了、结果被回注、模型据此改变了下一步动作。
+光靠定义记不住闭环，直接跑一次。在仓库根目录执行 node `examples/starter/run.mjs` --stub，输出里会先打印「模式: stub（免密钥、固定脚本）」，然后出现 [步骤 1] 模型提出工具调用 → [步骤 2] 模型收束；事实校验：本次成功工具调用 1 次，最后是执行轨迹：#0 `model.call`、#0 `tool.call` echo ok、#1 `model.call`，以及 `run_id` 与累计 tokens。这五行就是判别 Agent 的证据链：模型调用过、工具真的执行了、结果被回注、模型据此改变了下一步动作。
 
-对照着改一个变量：把 stub 换成一段只返回文本的模型（把 SCRIPTS.normal 的第一条 tool_calls 改成空数组），轨迹里就只剩两条 model.call，没有 tool.call，事实校验变成 0 次。页面输出可能仍旧是一句通顺的「订单已发货」，但没有任何证据支撑——这正是 001 讲说的「Chatbot 套了个工具壳」。判断时看 trace.events，不看最终那句话。
+对照着改一个变量：把 stub 换成一段只返回文本的模型（把 `SCRIPTS.normal` 的第一条 `tool_calls` 改成空数组），轨迹里就只剩两条 `model.call`，没有 `tool.call`，事实校验变成 0 次。页面输出可能仍旧是一句通顺的「订单已发货」，但没有任何证据支撑——这正是 001 讲说的「Chatbot 套了个工具壳」。判断时看 `trace.events`，不看最终那句话。
 
 **从轨迹里判定「结果有没有改变决策」**
 
@@ -47,7 +47,7 @@ const closedLoop = ok.length > 0 && modelCalls.length > ok.length
 console.log({ ok: ok.length, modelCalls: modelCalls.length, closedLoop })
 ```
 
-> examples/starter/trace.mjs 里的 events 是可查询数组；真实项目把它落盘，就能对任意一次失败做回放。
+> `examples/starter/trace.mjs` 里的 events 是可查询数组；真实项目把它落盘，就能对任意一次失败做回放。
 
 ## 三个容易误判的反例
 

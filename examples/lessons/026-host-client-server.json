@@ -10,7 +10,13 @@
   "method": "initialize",
   "params": {
     "protocolVersion": "2025-06-18",
-    "capabilities": { "tools": {}, "resources": {} },
-    "clientInfo": { "name": "mini-agent", "version": "1.0.0" }
+    "capabilities": {
+      "tools": {},
+      "resources": {}
+    },
+    "clientInfo": {
+      "name": "mini-agent",
+      "version": "1.0.0"
+    }
   }
 }

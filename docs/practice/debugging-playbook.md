@@ -35,6 +35,6 @@ description: 10 个真实故障现象，按「先看哪条 Trace → 定位哪�
 
 真实故障不会告诉你「这是第 45 讲的问题」。所以上表按**现象**组织：先找到最像的一行，按「先看什么」拿到具体证据，再跳到对应讲次补知识。这也正是[只查一个问题的学习路线](/guide/roadmap)的用法。
 
-<Exercise title="动手：把一次故障写进评测集" task="任选上表一种现象，用固定 fixture 复现它，写一条自动断言（例如 `no_repeated_action`、`all_citations_valid`），并验证修复前后断言从红变绿。" hints="断言要能自动执行|记录当时的 run_id 与 Trace 片段|修复后不要删掉这条样本" solution="在 examples/atlas/eval.mjs 的数据集里加一条 case，运行门禁脚本确认修复前 fail、修复后 pass。" explain="能自动复现的故障，才算真正被修好。" />
+<Exercise title="动手：把一次故障写进评测集" task="任选上表一种现象，用固定 fixture 复现它，写一条自动断言（例如「no_repeated_action」「all_citations_valid」），并验证修复前后断言从红变绿。" hints="断言要能自动执行|记录当时的 run_id 与 Trace 片段|修复后不要删掉这条样本" solution="在 examples/atlas/eval.mjs 的数据集里加一条 case，运行门禁脚本确认修复前 fail、修复后 pass。" explain="能自动复现的故障，才算真正被修好。" />
 
 <CheckList id="debug-check" title="排错自检" items="先固定输入再对比|倒序读 Trace 而不是从头猜|按五层地图定位，不先改提示词|修完写回归用例|故障样本长期保留" />

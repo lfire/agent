@@ -15,17 +15,17 @@ Plan State 至少包含：任务清单与状态（pending/running/done/failed）
 
 重规划时只改受影响的子图，保留已完成任务的产物与证据；全盘重来会浪费预算，还会把本来正确的结果冲掉。
 
-「把报告写好」无法判定，模型只能自评完成。改成三条可检查条件：state.tasks 全部 done、artifacts.length ≥ 3、每个 artifact 的 citations.length > 0。写成 isDone(state) 后，循环条件就不再依赖模型判断。
+「把报告写好」无法判定，模型只能自评完成。改成三条可检查条件：`state.tasks` 全部 done、`artifacts.length` ≥ 3、每个 artifact 的 `citations.length` > 0。写成 `isDone(state)` 后，循环条件就不再依赖模型判断。
 
-重规划时只重置受影响的子图：找出 failedTask 的所有下游节点，把它们的 status 改回 pending，已完成任务的产物与证据原样保留。全盘重置会浪费已经付出的 Token，还会把本来正确的结果冲掉。
+重规划时只重置受影响的子图：找出 `failedTask` 的所有下游节点，把它们的 status 改回 pending，已完成任务的产物与证据原样保留。全盘重置会浪费已经付出的 Token，还会把本来正确的结果冲掉。
 
 还要给计划加版本号。每次重规划 version + 1，并把「为什么重规划、影响了哪些节点」写进 Trace；否则复盘时你只能看到一堆状态变化，看不出是哪个观测推翻了哪条假设。
 
-isDone 要能单测：给几组典型 state（全部完成但缺引用、引用齐但步数超预算、有失败节点）分别断言 true/false。完成判据是整个循环的闸门，它的测试比模型调用的测试更重要——闸门写错，后面所有控制都失效。
+`isDone` 要能单测：给几组典型 state（全部完成但缺引用、引用齐但步数超预算、有失败节点）分别断言 true/false。完成判据是整个循环的闸门，它的测试比模型调用的测试更重要——闸门写错，后面所有控制都失效。
 
 ## 把「写完了」写成可判定的判据
 
-坏判据：「报告已经写好」「模型说完成了」。好判据是三条同时成立：产物文件存在且非空、JSON Schema 校验通过、每个数字都能在 Trace 里找到对应计算步骤。atlas/runtime.mjs 收束时做的 verify 就是这个思路的最小版：若答案文本里出现「已退款 | 已发送」这类声称，而 Trace 里成功的 tool.call 数为 0，直接抛 `CLAIM_WITHOUT_EVIDENCE`。
+坏判据：「报告已经写好」「模型说完成了」。好判据是三条同时成立：产物文件存在且非空、JSON Schema 校验通过、每个数字都能在 Trace 里找到对应计算步骤。atlas/`runtime.mjs` 收束时做的 verify 就是这个思路的最小版：若答案文本里出现「已退款 | 已发送」这类声称，而 Trace 里成功的 `tool.call` 数为 0，直接抛 `CLAIM_WITHOUT_EVIDENCE`。
 
 这条断言值得单独体会：它不检查答案「像不像对的」，而是检查**声称的动作有没有证据**。第 046 讲把它扩成对空结果、证据冲突、幻觉动作的系统校验；第 093 讲再扩成「报告里每个数字可追溯」。三者是同一条原则在不同层的展开。
 
@@ -38,19 +38,19 @@ if (claims && okTools === 0) throw new Error('CLAIM_WITHOUT_EVIDENCE')
 trace.emit({ step, type: 'verify.ok', reason: 'answer' })
 ```
 
-> examples/atlas/runtime.mjs · 把正则换成业务动作清单，就是生产版的 verify。
+> `examples/atlas/runtime.mjs` · 把正则换成业务动作清单，就是生产版的 verify。
 
 ## Plan State 该存什么
 
-最小集合：每个节点的 status（pending/running/done/failed）、artifact 路径与版本、attempt 次数、last_error、以及一个全局 revision。缺 attempt，重试次数无法计入预算；缺 artifact 版本，局部重做后下游可能继续用旧产物；缺 revision，并发的两个执行器会互相覆盖状态。
+最小集合：每个节点的 status（pending/running/done/failed）、artifact 路径与版本、attempt 次数、`last_error`、以及一个全局 revision。缺 attempt，重试次数无法计入预算；缺 artifact 版本，局部重做后下游可能继续用旧产物；缺 revision，并发的两个执行器会互相覆盖状态。
 
-atlas/runtime.mjs 的 checkpoints 数组已经演示了最小形态：`checkpoints.push({ step, state: { done:false, messages: messages.length } })`。第 050 讲的 Checkpointer 会把它持久化到数据库、第 067 讲用它做服务重启后的断点恢复。先看懂这个内存版，再理解后面的持久化版会容易得多。
+atlas/`runtime.mjs` 的 checkpoints 数组已经演示了最小形态：`checkpoints.push({ step, state: { done:false, messages: messages.length } })`。第 050 讲的 Checkpointer 会把它持久化到数据库、第 067 讲用它做服务重启后的断点恢复。先看懂这个内存版，再理解后面的持久化版会容易得多。
 
 ## 用三条断言把「完成」钉死在代码里
 
-给自己写的 Plan State 配一组可跑的验收：构造一份产物，断言文件存在且非空；用 output_schema 校验一次，断言没有 missing 字段；把报告里的每个数值按输入重算一遍，断言误差在容差内。三条都过才算 done，任何一条不过就把节点状态退回 pending 并记 last_error。
+给自己写的 Plan State 配一组可跑的验收：构造一份产物，断言文件存在且非空；用 `output_schema` 校验一次，断言没有 missing 字段；把报告里的每个数值按输入重算一遍，断言误差在容差内。三条都过才算 done，任何一条不过就把节点状态退回 pending 并记 `last_error`。
 
-实测里最有用的是第三条。某次任务所有节点都显示 done，产物也在，schema 也过，但报告里的同比数字是模型估的，因为聚合工具超时后走了降级路径，用一个默认值填了空。加上「按输入重算」这条断言后，这类静默降级会立刻暴露成 ARTIFACT_INVALID，而不是等用户发现报表不对。
+实测里最有用的是第三条。某次任务所有节点都显示 done，产物也在，schema 也过，但报告里的同比数字是模型估的，因为聚合工具超时后走了降级路径，用一个默认值填了空。加上「按输入重算」这条断言后，这类静默降级会立刻暴露成 `ARTIFACT_INVALID`，而不是等用户发现报表不对。
 
 **完成判据的三条断言**
 
@@ -98,8 +98,8 @@ function replan(state, failedTask) {
 | --- | --- | --- |
 | tasks[].status | 判断能否进入下一层 | 重复执行已完成节点 |
 | artifacts[].uri | 产物外置、可局部重做 | 全文塞进消息撑爆预算 |
-| completedEvidence | 保留已验证证据 | 重规划后无法回答依据 |
-| budget.remainingSteps | 硬预算守卫 | 循环停不下来 |
+| `completedEvidence` | 保留已验证证据 | 重规划后无法回答依据 |
+| `budget.remainingSteps` | 硬预算守卫 | 循环停不下来 |
 | version | 重规划留痕 | 无法解释状态变化 |
 
 <Quiz no="S-044" q="重规划后计划版本 +1，但已完成产物保持不变，这样做的主要收益是？" :options='["让提示词更短","保留已验证证据、避免重复消耗预算","让模型更聪明","自动提高完成判据"]' answer="1" explain="已完成工作是已付费且已验证的资产；局部重规划的价值正在于不推翻它们。" />
