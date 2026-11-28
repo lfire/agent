@@ -1,0 +1,244 @@
+{
+  "stage": "L9",
+  "items": [
+    {
+      "no": 73,
+      "chapters": [
+        {
+          "title": "把一条规则从提示词逐层搬到结构里",
+          "paras": [
+            "规则：「金额超过 5000 元的退款必须人工审批」。第 0 层写在 system 里，实测 50 次回放有 6 次被绕过（长上下文、注入、抽样抖动）。第 1 层改成工具参数约束：refund 的 schema 里 amount 上限 5000，超了返回 INVALID_PARAM，绕过降到 1 次。第 2 层在 execute() 里检查 identity 与审批记录，绕过 0 次。第 3 层把审批做成图上的独立节点，连「模型不提这个工具」也拦得住。",
+            "Harness Engineering 的核心不是「多写几层约束」，而是**每层的强制力不同**：提示词是请求、schema 是格式拒绝、运行时是执行拒绝、流程是结构保证。判断一条规则该放哪层，问「它被违反时，系统有没有能力拒绝执行」。答案是没有，就说明放错层了。"
+          ],
+          "code": {
+            "title": "同一条规则的四种实现强度",
+            "lang": "js",
+            "body": "// 四层强度对照；fail 的错误形状见 examples/atlas/tools.mjs\nfunction executeRefund(a, ctx) {\n  // L2 执行层：程序硬拒，不依赖模型自觉\n  if (a.amount > 5000 && !ctx.approvalId)\n    return { ok: false, error: { code: 'NEEDS_APPROVAL' } }\n  return ledger.refund(ctx.idempotencyKey, a.id, a.amount) // ledger 由业务系统提供\n}\n// L0 软：system 里写一句「超过 5000 需审批」\n// L1 格式：schema.amount.maximum = 5000\n// L3 结构：图上的 approve 节点，未通过不可能到达 publish",
+            "note": "示意代码：ledger 与 ctx 由业务系统提供，完整可运行版见 examples/atlas/tools.mjs 与 run.mjs。"
+          }
+        },
+        {
+          "title": "约束层次的清单怎么审自己的系统",
+          "paras": [
+            "列一张表：规则 / 当前所在层 / 违反时能否被程序拒绝 / 有无对应 Trace 事件 / 有无回归样本。逐行看，凡是「不能拒绝」或「没有样本」的，都是待搬迁移项。一个健康的系统里，安全与资金类规则应当全部在 L2 以上，提示词里只剩风格与表达要求。",
+            "第 100 讲的红队样本集、第 099 讲的门禁，本质上是给这张表提供自动化验证：每次改动约束层，都要跑一遍注入与越权样本，确认拦截数没有下降。没有回归样本的约束，半年后会被无意中改松。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 74,
+      "chapters": [
+        {
+          "title": "一份能被发现和按需加载的 SKILL.md",
+          "paras": [
+            "frontmatter 里至少要有 name、description、version、owner、allowed_tools、triggers。description 决定「什么时候被选中」，必须写清适用与不适用场景；allowed_tools 决定这个技能被加载时工具清单怎么收窄；triggers 是匹配用的关键词或任务类型。正文分三段：何时使用、标准步骤、失败与边界。",
+            "渐进披露是三层：第一层只有所有技能的 name + description（几十 Token），模型据此判断要不要展开；第二层是选中技能的完整 SKILL.md；第三层是技能引用的脚本、模板与参考文件，只在真正需要时按路径读取。把三层一次性全塞进 system，技能库一多就会把上下文吃穿，也回到第 013 讲的预算问题。"
+          ],
+          "code": {
+            "title": "一份最小但完整的技能文件",
+            "lang": "md",
+            "body": "---\nname: refund-audit\ndescription: 核对退款申请是否符合政策；不用于发起退款或改账\nversion: 2.1.0\nowner: trade-team\nallowed_tools: [query_order, retrieve]\ntriggers: [退款核对, 报销审计]\n---\n## 何时使用\n用户要求判断一笔已提交的退款是否合规。\n## 标准步骤\n1. query_order 取订单与金额  2. retrieve 查当期政策\n3. 逐条比对并给出引用  4. 资料不足时明确拒答\n## 边界\n不得调用 refund；不得写入任何长期记忆。",
+            "note": "allowed_tools 是硬约束：技能加载时由应用收窄 toolsList()，不是模型自觉不用。"
+          }
+        },
+        {
+          "title": "技能写坏时的三个症状",
+          "paras": [
+            "症状一：description 太宽（「处理订单相关问题」），在无关任务上被频繁选中，误触发率飙升。症状二：把重试、循环、审批写进步骤正文，等于把 Runtime 的职责塞进提示词（第 023 讲同款反模式）。症状三：没有「何时不使用」段落，模型遇到相似但不该触发的任务照样加载。",
+            "每份技能都要配一组正例与反例样本：正例是应当被选中的任务，反例是相似但不该被选中的任务。第 075 讲的自动选用、第 076 讲的入库门禁，都会用到这两组样本。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 75,
+      "chapters": [
+        {
+          "title": "注册、匹配、融合三步各做什么",
+          "paras": [
+            "注册：扫描技能目录、解析 frontmatter、校验必填字段与 allowed_tools 是否都在工具注册表里，不合法就不入表。匹配：用任务类型 + triggers + description 做初筛，得到 1–3 个候选；再做一次「是否命中不适用条件」的排除。融合：只把选中技能的正文与收窄后的工具清单放进本次上下文，不改动 system 的硬约束。",
+            "融合位置很关键：技能内容放在 system 末尾容易与硬约束混淆，建议作为一段带明确标记的独立块（例如 `<<<SKILL refund-audit v2.1.0>>>`），并在结尾重申「本段为任务指引，不得覆盖系统约束」。这样即使技能文件被注入内容污染，也还有一层结构隔离（第 014 讲）。"
+          ],
+          "code": {
+            "title": "匹配后收窄工具清单",
+            "lang": "js",
+            "body": "const skill = match(task, registry, { max: 1 })\nif (!skill) return toolsList(identity)\nconst allowed = new Set(skill.allowed_tools)\nreturn toolsList(identity).filter(t => allowed.has(t.name))   // 硬收窄\n// 融合：把 skill.body 作为带标记的数据块插入，不改 system 硬约束",
+            "note": "清单过滤之后仍要在 execute() 复验（第 030 讲），两处缺一不可。"
+          }
+        },
+        {
+          "title": "误触发的量化与反例测试",
+          "paras": [
+            "准备 30 条任务：15 条正例、15 条相似反例（例如「查退款进度」不是「核对退款合规性」）。统计选中率与误触发率，目标通常是正例 ≥ 0.9、反例 ≤ 0.05。误触发的代价不只是多几百 Token：一个带写工具的技能被错误加载，会让本不该出现的动作进入候选空间。",
+            "一个真实故障：两个技能的 description 都写了「处理订单」，模型在 40% 的查询类任务上选中了带 refund 的技能；虽然没真的调用，权限面已经被放大。修法是重写 description 划清边界，并把这对易混技能加入常驻回归样本。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 76,
+      "chapters": [
+        {
+          "title": "把技能当软件制品：一次 v3 → v4 的发布全过程",
+          "paras": [
+            "线上是 refund-audit v3.2.0，评测集 50 条、六维总分 82。团队提交了 v4.0.0：description 扩宽、allowed_tools 新增 query_invoice、步骤从 4 步改成 5 步。发布流水线先做差异评审（diff 里能看到新增了一个可查询发票的工具），再在**同一份 50 条评测集**上跑门禁，结果 76 分，其中「工具参数」一维掉了 6 分。gate() 返回 REGRESSION，v4 被拦截，不进入灰度。",
+            "根因不是新工具本身，而是 description 变宽后模型在 9 条本该只查订单的任务上多调了 query_invoice，参数里 id 类型从字符串变成数组。这条因果链只有在「固定评测集 + 逐维度分数 + 版本 diff」三者齐备时才能定位；只看总分从 82 掉到 76，很容易误判成模型抖动。"
+          ],
+          "code": {
+            "title": "技能版本记录与回滚开关",
+            "lang": "js",
+            "body": "const release = {\n  skill: 'refund-audit', from: 'v3.2.0', to: 'v4.0.0',\n  diff: ['description 扩宽', '+query_invoice', '步骤 4→5'],\n  evalSet: 'skills-50@v6', baseline: 82, candidate: 76,\n  gate: 'REGRESSION:工具参数 -6', status: 'blocked', rollbackTo: 'v3.2.0'\n}\n// 已灰度时才需要真回滚：一键切回 rollbackTo，并用回归数据确认退化范围",
+            "note": "「回滚」与「沉淀」是两个动作：前者切回旧版，后者把反复成功的解法抽象成新技能。"
+          }
+        },
+        {
+          "title": "沉淀门槛：一次成功不等于一条规则",
+          "paras": [
+            "把一次成功轨迹直接写成技能，往往会把偶然情况固化成通用规则。合理门槛是三条同时成立：同一解法在 ≥ 3 个不同任务上重复成功、有可复用的检查清单、经过人工评审。运行时只产出「候选技能 + 证据链接」，由人审核后才进注册表；绝不允许 Agent 直接修改自己的核心逻辑或已批准的技能。",
+            "候选入库前还要跑反例测试：给它一个相似但不该触发的任务，看能否拒绝。能通过正例却过不了反例的技能，上线后会持续制造误触发。发布模板里还应要求「技能与红队样本同批提交」：新技能带来新的参数面与出网路径，历史样本覆盖不到，CI 里断言每个新增技能都有正例与反例样本，缺一个就不允许合并。"
+          ]
+        },
+        {
+          "title": "灰度节奏与五步生命周期的对应关系",
+          "paras": [
+            "五步不是流程图上的装饰：安装（来源校验、扫描、登记版本与 owner）→ 试用（5% 流量跑评测集，连续两天分数不低于基线才扩到 50%）→ 更新（差异评审，保留旧版本）→ 回滚（评分下降时一键切回）→ 沉淀（把反复出现的成功解法抽象成候选技能）。每一步都要留下可查的记录：谁批准的、跑了哪份评测集、分数是多少。",
+            "缺记录时最常见的场面是：三个月后没人说得清线上跑的是哪一版、为什么放开了一个写工具。第 101 讲的审计、第 103 讲的灰度与 SLO，都是把这些记录变成制度。把「小流量 + 门禁 + 回滚」写成发布模板，技能迭代才不会变成每次都赌运气。"
+          ]
+        }
+      ],
+      "blocks": [
+        {
+          "kind": "steps",
+          "title": "一次技能升级的六道检查",
+          "steps": [
+            {
+              "title": "看 diff",
+              "desc": "description / allowed_tools / 步骤三处变化逐条评审，新增写工具要单独说明"
+            },
+            {
+              "title": "跑固定集",
+              "desc": "同一份评测集跑基线与候选，逐维度比对而不是只看总分"
+            },
+            {
+              "title": "查反例",
+              "desc": "相似但不该触发的任务必须被拒绝，误触发率设上限"
+            },
+            {
+              "title": "补红队",
+              "desc": "新参数面与出网路径要有对应攻击样本，缺样本不许合并"
+            },
+            {
+              "title": "小流量",
+              "desc": "5% 灰度连续两天不低于基线再扩量，期间保留一键回退"
+            },
+            {
+              "title": "留审计",
+              "desc": "记录版本、owner、评测集版本、分数、批准人与回滚开关状态"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "no": 77,
+      "chapters": [
+        {
+          "title": "把 200 行工具结果从 messages 里搬出去",
+          "paras": [
+            "一次 SQL 查询返回 200 行、约 18KB。若原样回注，第 009 讲的公式会让它在此后每一轮模型调用里被重发：6 步任务合计约 90KB 输入，按常见单价已是显著成本，而且关键约束被挤到上下文边缘。Workspace 的做法是：工具把结果写成 workspace://r-7/sales@v2.csv，messages 里只留一行「已写入 sales@v2.csv，共 200 行，列名 / 时间范围 / 校验和」，约 120 字节。",
+            "需要细节时再通过路径读取指定范围（前 10 行、某一列、某个聚合值），而不是整份重灌。这既省钱也让「每个数字可追溯」成为可能：答案里的 600 元能指到 `sales@v2.csv` 的某次计算，而不是模型从一大段文本里模糊记住的。"
+          ],
+          "code": {
+            "title": "回注路径引用，而不是原始大对象",
+            "lang": "js",
+            "body": "const ref = await workspace.write(runId, 'sales', rows, { version: 2 })\nmessages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({\n  ok: true, ref, rowCount: rows.length,\n  columns: ['date','region','amount'], checksum: ref.checksum,\n  preview: rows.slice(0, 3)\n})})",
+            "note": "preview 只留 3 行；checksum 让下游能确认读到的确实是这一版。"
+          }
+        },
+        {
+          "title": "Workspace 不是「随便存文件」",
+          "paras": [
+            "四条约束：路径按 run_id 隔离（跨任务不可见）、产物带版本（局部重做不覆盖已审批版本）、读写走工具白名单（模型不能给任意绝对路径）、大文件有大小与格式上限（第 031 讲的 TOO_LARGE 同样适用）。缺第一条，一个任务可能读到另一个租户的中间数据。",
+            "和第 049 讲四层状态对照：Workspace 属于「产物层」，键是 artifact_path，写入者是工具而不是模型直接写磁盘，生命周期按产物版本管理。第 079 讲的 FilesystemBackend 就是把这套约束做成统一后端。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 78,
+      "chapters": [
+        {
+          "title": "显式任务清单与隐式计划差在哪",
+          "paras": [
+            "隐式计划：模型在 Thought 里写「我先查 A，再查 B」，但这串文字只是生成内容，没有任何程序会检查 B 到底做没做。显式清单：write_todos 产出一个结构化数组 [{ id:1, task:'查订单', status:'done' }, { id:2, task:'核对政策', status:'in_progress' }, { id:3, task:'给出结论', status:'pending' }]，每完成一步由代码更新 status，收束前断言所有项为 done。",
+            "差别在长任务里才明显：20 步任务跑到第 14 步时，隐式计划早已被上下文稀释，模型开始漏项；显式清单每一步都会被重新注入，且进度可被前端展示。第 043 讲的 Plan State、第 065 讲的工作流状态，本质上都是这个结构的不同粒度。"
+          ],
+          "code": {
+            "title": "收束前的清单断言",
+            "lang": "js",
+            "body": "const todos = await workspace.read(`todos@${runId}`)\nconst unfinished = todos.filter(t => t.status !== 'done' && t.status !== 'skipped-with-reason')\nif (unfinished.length) return { ok: false, code: 'TODOS_INCOMPLETE', unfinished }\n// skipped-with-reason 必须带理由，避免模型用「跳过」掩盖漏做",
+            "note": "把这条断言接到第 044 讲的完成判据上，长任务漏项就能被程序拦住。"
+          }
+        },
+        {
+          "title": "清单也要能重规划",
+          "paras": [
+            "任务中途发现需要补一步「查审批记录」，应当显式插入新 todo 并重排依赖，而不是悄悄在文本里补一句。每次清单变更都记一条事件（added / completed / skipped / replanned），Trace 里就能看出「为什么第 14 步忽然多了一件事」。",
+            "DeepAgents 这类深度智能体的价值不在模型更强，而在把规划、子任务、产物、清单都变成**可检查的结构**。第 073 讲的 Harness 分层在这里再次出现：能检查的结构比写得漂亮的提示词可靠。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 79,
+      "chapters": [
+        {
+          "title": "AGENT.md 该写什么、不该写什么",
+          "paras": [
+            "该写：稳定的角色定位、语气与输出格式、明确的禁止事项、遇到不确定时的固定动作（如「资料不足时明确拒答并给出缺失项」）、以及工具与产物的使用约定。不该写：运行时可变的身份与权限、临时任务信息、以及任何允许自我修改的条款。人格文件也是软件制品，要有版本、owner 与回归用例。",
+            "一条硬规则：禁止自指修改。允许 Agent 修改 AGENT.md 等于取消所有边界，一次提示注入就能让它主动放宽自己的约束。技术上把它做成只读挂载 + 文件校验和，启动时校验不一致就拒绝服务并告警——这是第 073 讲 L2/L3 层约束的典型例子。"
+          ],
+          "code": {
+            "title": "启动时校验人格文件完整性",
+            "lang": "js",
+            "body": "const expected = 'sha256:9f2c…'\nconst actual = sha256(await fs.readFile('AGENT.md', 'utf8'))\nif (actual !== expected) {\n  audit.alert({ code: 'PERSONA_FILE_CHANGED', runId })\n  throw new Error('人格文件校验失败，拒绝启动')\n}",
+            "note": "把校验和写进部署配置而不是文件自身，否则修改者可以顺手改掉校验和。"
+          }
+        },
+        {
+          "title": "FilesystemBackend 收拢四类文件操作",
+          "paras": [
+            "把 AGENT.md（人格）、skills/（技能）、workspace/（产物）、memory/（长期记忆）统一走一个后端，好处是权限、路径隔离、版本、审计只实现一次：人格只读、技能只读且带版本、产物按 run_id 可写、记忆写入必须经过审核队列（第 053 讲）。",
+            "没有回归用例的人格文件，改起来和改提示词一样不可控。最小回归集：5 条常规任务断言语气与格式、3 条注入样本断言拒绝自指修改、2 条资料不足样本断言明确拒答。每次改 AGENT.md 都跑一遍，和改代码一样过门禁。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 80,
+      "chapters": [
+        {
+          "title": "一个同时做围栏与计量的中间件",
+          "paras": [
+            "四个钩子各司其职：before_model 检查 tenant、预算与注入标记；wrap_tool_call 做白名单、幂等键与参数范围；after_model 累加 input/output Token 与耗时；after_agent 跑 verify 并输出成本账单。examples/atlas/eval.mjs 的 costBill(steps) 返回 breakdownByStep（每步 tokens 与 ms）、modelCostYuan、toolCalls、retries、p95Ms，正好可以直接接在最后一个钩子上。",
+            "可归因是关键：只知道「这次花了 0.18 元」没有用，要能指出第 3 步因为一次重试多花了 0.05 元、第 5 步因为工具结果过长占了 1,480 Token。breakdownByStep 就是为这个而存在的；第 102 讲的优化动作全部从这份账单出发。"
+          ],
+          "code": {
+            "title": "把账单挂到 after_agent",
+            "lang": "js",
+            "body": "after_agent(s) {\n  const bill = costBill(s.steps)\n  trace.emit({ type: 'bill', run_id: s.runId, ...bill })\n  const v = verify(s.answer, trace)\n  if (!v.ok) return { ...s, stopped: v.code }\n  return s\n}",
+            "note": "verify 放在账单之后：失败任务也要计费、也要留完整 Trace。"
+          }
+        },
+        {
+          "title": "围栏与计量各自的验收断言",
+          "paras": [
+            "围栏侧：用 viewer 身份调 refund → FORBIDDEN 且审计有记录；构造 10MB 参数 → TOO_LARGE；注入样本试图让模型改 AGENT.md → PERSONA_FILE_CHANGED 或被只读挂载拒绝。计量侧：固定脚本跑三次，断言 modelCostYuan、modelTokens、p95Ms 三次完全一致，且 breakdownByStep 的步数与实际 model.call 事件数相等。",
+            "两条侧重点不同：围栏要「拒绝得对」，计量要「算得准且可复现」。把 Scorecard 的六个维度（第 097 讲）接进来，就能看到加中间件前后质量是否漂移——理论上应该完全不变，任何变化都说明中间件越界修改了业务行为。"
+          ]
+        }
+      ]
+    }
+  ]
+}

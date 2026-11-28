@@ -1,0 +1,205 @@
+{
+  "stage": "L3",
+  "items": [
+    {
+      "no": 25,
+      "chapters": [
+        {
+          "title": "把 N×M 算成一个具体数字",
+          "paras": [
+            "团队里有 5 个 Agent 应用（客服、报表、审核、巡检、写作），要接 8 个内部系统（订单、库存、工单、CRM、文档、SQL、日历、通知）。没有协议层时，每个应用各自写适配，集成点 5×8=40 处；新增第 9 个系统要改 5 个应用，新增第 6 个应用要接 8 个系统。引入 MCP（模型上下文协议）后，每个系统实现一个 Server、每个应用实现一个 Client，集成点变成 5+8=13 处，新增任一侧只改一处。",
+            "但省下的不是「代码行数」而是**契约维护成本**：参数形状、鉴权方式、错误码、超时语义各写一遍，40 处里必然有几处漂移。协议层把这些收进 tools/list 的 schema 与统一的 JSON-RPC 错误对象。第 018 讲的「工具契约」在单应用内已经做过一次，MCP 是把它推到跨进程、跨团队的边界上。"
+          ]
+        },
+        {
+          "title": "三种情况下其实不需要 MCP",
+          "paras": [
+            "一是只有一个应用、工具也不出进程：直接像 examples/starter/tools.mjs 那样用注册表，多一层协议只是多一层序列化与调试成本。二是工具集完全固定且永不复用：把函数写死在应用里更快。三是极端低延迟场景（高频交易式调用）：每次 tools/call 的进程间通信开销可能比工具本身还大。",
+            "判断问句：这些工具是否需要被**另一个团队、另一个进程、或另一台机器**上的 Agent 使用？需要，协议层才划算。还有一个容易忽略的前提——工具本身是否已被治理好。如果连参数校验和错误分类都没有（022 讲），把它包成 MCP Server 只是把混乱搬到了网络上，Client 侧照样要写一堆兜底。"
+          ],
+          "code": {
+            "title": "同一份能力，两种暴露方式",
+            "lang": "js",
+            "body": "// 进程内：直接注册，零序列化\nregister('query_order', { schema, run })\nawait execute({ name: 'query_order', args: { id: '9527' } }, ctx)\n// 跨进程：声明 + 传输 + 会话，换来复用与独立部署\n{ \"jsonrpc\": \"2.0\", \"id\": 2, \"method\": \"tools/call\",\n  \"params\": { \"name\": \"query_order\", \"arguments\": { \"id\": \"9527\" } } }",
+            "note": "后者多出来的不是功能，是「谁都能按同一份 schema 调用」这个契约。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 26,
+      "chapters": [
+        {
+          "title": "一次握手四个报文，方向别画反",
+          "paras": [
+            "顺序是：Client 发 initialize，带 protocolVersion 与 capabilities；Server 回 initialize 结果，声明自己支持 tools / resources / prompts 中的哪几类；Client 发 notifications/initialized 表示就绪——**这一步是 Client → Server，不是 → Host**，方向画反会让学生误以为 Host 参与协议协商；此后 Client 才能发 tools/list 取清单，再发 tools/call 执行。",
+            "三方信任责任要分清：Host 是承载 Agent 的应用，负责决定「把哪些 Server 的能力暴露给模型」以及用户授权界面；Client 是与某个 Server 维持会话的协议端点，负责序列化、超时与重连；Server 是能力提供方，负责鉴权、参数校验与审计——它**不能**因为调用方是自家 Agent 就跳过校验。第 030 讲的越权路径，多数都来自把这三方的责任混在一起。"
+          ]
+        },
+        {
+          "title": "capabilities 协商失败该怎么处理",
+          "paras": [
+            "真实故障：Client 声明支持 sampling，Server 也回了支持，但 Client 后续没实现对应处理，Server 反过来发起请求时会话卡死。排查方式是把 initialize 的请求与响应原文都落进 Trace，逐字段比对两边 capabilities；只记「握手成功」这一个布尔值，出问题时什么也看不出来。",
+            "另一个常见问题是版本不兼容：Server 只支持 2024-11-05，Client 用 2025-06-18 发起。规范做法是 Client 带上自己支持的版本、Server 在响应里回一个双方都能用的版本，Client 若不接受就明确断开并报错，而不是「先连上再说」。这和 012 讲的结构化输出是一个道理：可判定的失败比含糊的成功更有用。"
+          ],
+          "code": {
+            "title": "握手请求与响应的最小形状",
+            "lang": "json",
+            "body": "// Client → Server\n{ \"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"initialize\",\n  \"params\": { \"protocolVersion\": \"2025-06-18\",\n    \"capabilities\": { \"roots\": { \"listChanged\": true } },\n    \"clientInfo\": { \"name\": \"atlas\", \"version\": \"1.0\" } } }\n// Client → Server（就绪通知，无 id）\n{ \"jsonrpc\": \"2.0\", \"method\": \"notifications/initialized\" }",
+            "note": "通知没有 id，因此不会等响应；把它写成带 id 的请求，Server 会一直不回。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 27,
+      "chapters": [
+        {
+          "title": "三类能力的控制方不同",
+          "paras": [
+            "Tools 由**模型决定**何时调用，参数是模型生成的，典型如 query_order；Resources 由**应用决定**何时读取，用 URI 标识，典型如 file:///policy/refund.md，适合把长文档作为上下文而不占工具清单；Prompts 由**用户或应用主动选用**，是预置的提示词模板，典型如「生成本周复盘」斜杠命令。把三者选错，会出现「模型每次都去读同一份政策文件」或「把本该用户显式触发的操作做成了工具」。",
+            "一个具体对照：退款政策全文 6,000 字，如果做成 Tool，模型每轮都能调，且结果会重复进 messages；做成 Resource，应用在会话开始时读一次并只把相关段落放进上下文，Token 从每轮 6,000 降到一次 800。反过来，「查询订单状态」必须做成 Tool，因为要不要查、查哪个单号，取决于用户当场问什么，应用无法预先决定。"
+          ]
+        },
+        {
+          "title": "误把 Resource 当 Tool 的两个症状",
+          "paras": [
+            "症状一：工具清单里躺着十几个「读取某某文档」的工具，模型在无关任务上也会误选，tools/list 返回体变大、每轮请求多付几百 Token。症状二：同一份长文档在一轮任务里被读三次，Trace 里三条相同 tool.call，上下文被重复内容挤满，第 013 讲的预算表直接失衡。",
+            "Resources 也不是万能：它要求应用侧有明确的读取时机与 URI 管理，且内容变化时要处理订阅更新（listChanged）。第 035 讲的块元数据、第 056 讲的按需检索，本质上是在解决「什么时候读、读哪一段」这件事。三类能力可以组合使用：用户选 Prompts 起任务，应用注入 Resources 作背景，模型按需调 Tools 取实时数据。"
+          ],
+          "code": {
+            "title": "resources/read 与 tools/call 的请求对比",
+            "lang": "json",
+            "body": "// 应用主动读：URI 由应用给出，模型不参与\n{ \"method\": \"resources/read\",\n  \"params\": { \"uri\": \"file:///policy/refund.md\" } }\n// 模型主动调：name 与 arguments 由模型给出\n{ \"method\": \"tools/call\",\n  \"params\": { \"name\": \"query_order\", \"arguments\": { \"id\": \"9527\" } } }",
+            "note": "把前者塞进 tools/list，等于放弃了「应用控制读取时机」这个最重要的性质。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 28,
+      "chapters": [
+        {
+          "title": "stdio 端点最容易踩的三个坑",
+          "paras": [
+            "stdio 传输用标准输入输出传 JSON-RPC 消息，一条消息一行、以换行分隔。坑一：把日志写到 stdout。任何 console.log 都会被 Client 当成协议消息解析，会话立即崩掉；日志必须走 stderr。坑二：用了带换行的 pretty JSON，一条消息被拆成两行，Client 解析失败。坑三：Server 里做了阻塞式同步 I/O，stdin 长时间不消费，看起来像「连不上」。",
+            "适用边界也清楚：stdio 适合本机、单用户、由 Host 直接拉起子进程的场景（本地文件、本地 Git、本地数据库），不需要网络与鉴权；一旦要被多个应用共享、跨机器、或需要独立扩缩容，就该换成 029 讲的 HTTP 传输。别为了「简单」把生产环境的远程服务硬塞进 stdio。"
+          ],
+          "code": {
+            "title": "一个能跑的最小 stdio Server 骨架",
+            "lang": "js",
+            "body": "import readline from 'node:readline'\nconst rl = readline.createInterface({ input: process.stdin })\nfunction send(msg) { process.stdout.write(JSON.stringify(msg) + '\\n') }\nrl.on('line', line => {\n  const req = JSON.parse(line)\n  if (req.method === 'initialize')\n    send({ jsonrpc: '2.0', id: req.id, result: {\n      protocolVersion: '2025-06-18', capabilities: { tools: {} },\n      serverInfo: { name: 'local-demo', version: '1.0' } } })\n  if (req.method === 'tools/list')\n    send({ jsonrpc: '2.0', id: req.id, result: { tools: TOOLS } })\n})\n// 调试信息只能写 stderr：process.stderr.write(...)",
+            "note": "notifications/initialized 没有 id，处理时要跳过 send，否则会多发一条无主响应。"
+          }
+        },
+        {
+          "title": "用一条真实消息验证端点",
+          "paras": [
+            "验证方式不是「启动没报错」，而是手工喂一行并比对输出：向 stdin 写入 {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{...}}，检查 stdout 是否恰好一行合法的 initialize 结果，且 stderr 里只有日志。再喂 tools/list，检查返回的每个工具都有 name、description、inputSchema 三个字段——缺 inputSchema 时 Client 侧无法生成参数，模型会开始编造字段。",
+            "把这两条请求写成一个 shell 测试脚本，每改一次 Server 就跑一次。第 031 讲做完整 Server 时，这份脚本会扩成含权限、限流、错误码的四组断言。可运行、可重复，是这一阶段所有示例的共同标准。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 29,
+      "chapters": [
+        {
+          "title": "远程传输选型的三个判据",
+          "paras": [
+            "SSE（服务端流式推送）适合服务器需要持续向 Client 推事件、且基础设施对长连接友好的场景；Streamable HTTP 用普通 HTTP 请求承载，可按需开启流式响应，在代理、网关、负载均衡后面更容易部署。判据是三条：是否要跨公网与网关、是否需要服务端主动推、运维侧是否允许长连接。三条都不满足，stdio 反而更简单。",
+            "远程化会立刻带来两件本地没有的事：鉴权（每个请求带 Token / mTLS）与会话状态（多请求要归属同一个 session）。断线后不能盲目重发所有请求——写操作可能已经生效。规范做法是给会话一个稳定 id、给写请求带幂等键，重连后先查状态再决定是否续做，这正好接回 021 讲的幂等与 019 讲的结果配对。"
+          ]
+        },
+        {
+          "title": "断线重连时最危险的一秒",
+          "paras": [
+            "故障复盘：Client 发 tools/call(refund) 后网络超时，Server 其实已执行成功；Client 重连并重试，如果没有幂等键，退款发生两次。SSE 侧可以用 Last-Event-ID 从断点续收事件，但它只解决「事件没收到」，不解决「调用是否生效」——后者必须由 Server 侧按幂等键去重，并在响应里带 deduped 标记。",
+            "因此远程 MCP 的最小可观测集是四元组：session_id、request_id、idempotency_key、event_id。Trace 里四条齐全，才能在事后回答「这一笔到底执行了几次」。第 042 讲设计执行轨迹、第 099 讲做失败归因，都会要求这四元组；本地 stdio 阶段可以先不建，但远程化那天必须补上。"
+          ],
+          "code": {
+            "title": "重连后先查状态，再决定重试",
+            "lang": "js",
+            "body": "const prev = await server.taskStatus({ sessionId, requestId })\nif (prev.status === 'completed') return prev.result       // 已生效，不重发\nif (prev.status === 'running')  return await wait(prev)  // 在途，等结果\nreturn await server.call('tools/call', { name, arguments, idempotencyKey })",
+            "note": "把「超时」一律当失败重试，是分布式场景里最贵的一类 bug。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 30,
+      "chapters": [
+        {
+          "title": "三层权限，少一层就漏",
+          "paras": [
+            "连接层回答「谁可以连这个 Server」：Token、mTLS 或 OAuth。工具层回答「这个身份能看见并调用哪些工具」：toolsList(identity) 按 scope 过滤，execute() 再复验一次 `if (def.scope.length && !def.scope.includes(ctx.identity.role)) return fail('FORBIDDEN', …)`。参数层回答「这次调用的参数是否在允许范围内」：路径白名单、SQL 只读、域名白名单、金额上限、租户隔离。",
+            "为什么工具层要验两次：清单过滤只是「不给模型看见」，模型仍可能从历史、文档或注入内容里猜出工具名直接发起调用。examples/atlas/tools.mjs 的注释专门写了「清单按身份过滤；但调用时仍会重新校验」，第 100 讲的越权红队就有一条样本专门打这个缺口。参数层更不能省——即使工具合法，把 tenantId 写成别人的租户一样是数据泄漏。"
+          ],
+          "code": {
+            "title": "服务端覆盖身份，而不是信任模型入参",
+            "lang": "js",
+            "body": "export async function execute(call, ctx) {\n  const def = registry.get(call.name)\n  if (!def) return fail('UNKNOWN_TOOL', `工具 ${call.name} 不在白名单内`)\n  if (def.scope.length && !def.scope.includes(ctx.identity.role))\n    return fail('FORBIDDEN', '角色无权调用')\n  const safe = { ...args, tenantId: ctx.identity.tenantId }\n  // 只读分支还会校验 safe.id 的类型，再按 tenant 过滤\n}",
+            "note": "模型传来的 tenantId 会被覆盖；assertAcl('t1') 断言永远召不回 p3，是这一层的自动化验证。"
+          }
+        },
+        {
+          "title": "把权限矩阵写成可断言的表",
+          "paras": [
+            "别把权限散落在 if 里，写成一张表：行是工具名，列是角色、scope、参数上限、可写、需审批、审计级别。例如 refund 允许 supervisor、上限 5000、可写、需审批、审计 P1；query_order 允许所有角色、只读、审计 P3。Code review 时看这张表，比读十个散落的判断快得多。",
+            "第 101 讲会把这张表扩成完整权限矩阵并接进 CI：每条红队样本都对应表里的一行，任何放宽都要有评审记录。这里先做一步实证——把 role 从 supervisor 改成 viewer 再调 refund，应当拿到 FORBIDDEN 且 Trace 里留下拦截事件；如果拿到的是 INVALID_PARAM，说明校验顺序反了，把「无权」误报成了「参数错」，会误导排障。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 31,
+      "chapters": [
+        {
+          "title": "一个能上线的 Server 要补四件套",
+          "paras": [
+            "只把函数包成 tools/call 还不够。权限：每个工具带 scope，执行时复验；限流：按 session 与工具分别计数，例如 query_order 120 QPS、refund 5 QPS，超限返回 RESOURCE_EXHAUSTED 并带 retryAfter；审计：记录 session_id、工具名、参数脱敏、结果码、耗时，密钥类字段一律打码（starter/trace.mjs 的 redact() 就是这个逻辑）；结构化错误：统一 fail(code, message, retryable) 形状，别把堆栈原文回给模型。",
+            "再加一条容易忘的：入参大小上限。文档类工具若允许无限长文本，一条 10MB 的参数就能把上下文窗口和日志一起打爆。第 022 讲的 TOO_LARGE、第 013 讲的预算表，在 Server 边界上同样适用。"
+          ],
+          "code": {
+            "title": "请求入口的四道拦截",
+            "lang": "js",
+            "body": "async function handle(req, ctx) {\n  if (!allowed(ctx.role, req.params.name)) return fail('FORBIDDEN')\n  if (!rateLimit(ctx.sessionId, req.params.name)) return fail('RESOURCE_EXHAUSTED', '请稍后重试', true)\n  if (JSON.stringify(req.params.arguments).length > 64_000) return fail('TOO_LARGE')\n  const t = Date.now()\n  try { return await execute(req.params, ctx) }\n  finally { audit.write({ ...redact(req.params), ms: Date.now() - t, session: ctx.sessionId }) }\n}",
+            "note": "finally 里写审计，保证失败请求也留痕；这是第 101 讲合规要求的最小实现。"
+          }
+        },
+        {
+          "title": "四组断言验证它真的可控",
+          "paras": [
+            "第一组：用 viewer 身份调 refund → FORBIDDEN，且 audit 有一条拦截记录。第二组：连续发 6 次 refund（限流 5 QPS）→ 第 6 次 RESOURCE_EXHAUSTED 且 retryable:true。第三组：传 100KB 文本 → TOO_LARGE，Server 内存无明显上涨。第四组：参数里带 api_key 字段 → 审计日志里该字段为 ***，而不是明文。",
+            "这四组就是第 032 讲健康检查、第 100 讲红队、第 101 讲合规的共同底座。写完 Server 先跑这四组，再去接真实业务工具；顺序反了，会花大量时间在「到底是被限流了还是权限配错了」上。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 32,
+      "chapters": [
+        {
+          "title": "十几个服务同时在线时，先解决可发现性",
+          "paras": [
+            "动态注册要解决三个问题：服务上线后 Client 怎么知道、下线后怎么摘除、同一能力有多个实现时选哪个。最小做法是维护一张注册表，字段含 server_id、能力列表、版本号、健康状态、权重、owner；Client 每次会话开始时拉一次快照，运行中按 listChanged 通知增量更新。别让每个应用各存一份硬编码地址，那是把 N×M 又搬回来了。",
+            "健康检查不能只做 TCP 探活：进程活着但 tools/list 返回超时，对 Agent 而言等同于宕机。应发一次真实的 tools/list 并校验返回体形状，连续三次失败才摘除（避免网络抖动误摘），摘除时给正在运行的任务一个明确的服务降级结果而不是抛连接异常。"
+          ]
+        },
+        {
+          "title": "降级与审计的两条硬规则",
+          "paras": [
+            "降级规则：只读工具失败可返回「资料暂不可用」并让模型明确说明，写工具失败一律终止并升级人工，绝不自动换一个 Server 重试——两个 Server 可能都已部分执行。限流要按服务与工具双维度，且给每个 Client 配额，防止某一个应用的死循环拖垮所有人的共享服务。",
+            "审计规则：每次调用都记 server_id、版本、session_id、request_id、结果码、耗时，并能按 session_id 串起一次完整任务。第 099 讲做失败归因时，最常问的就是「这次用的是哪个版本的服务」——没有版本号，同一段 Trace 在升级前后会得出完全不同的结论。第 103 讲的多租户与灰度，也是建立在这张注册表之上。"
+          ],
+          "code": {
+            "title": "注册表的字段与摘除条件",
+            "lang": "js",
+            "body": "const entry = {\n  server_id: 'orders@2.4.1', capabilities: ['tools'],\n  healthy: true, consecutiveFailures: 0, weight: 100, owner: 'trade-team'\n}\nif (probe.toolsListMs > 1500 || !Array.isArray(probe.tools)) entry.consecutiveFailures++\nif (entry.consecutiveFailures >= 3) { entry.healthy = false; registry.markDown(entry.server_id) }",
+            "note": "探活打的是真实 tools/list；只做端口探活会漏掉「能连但不可用」这一类故障。"
+          }
+        }
+      ]
+    }
+  ]
+}

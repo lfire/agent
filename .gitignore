@@ -1,0 +1,20 @@
+node_modules/
+.vitepress/dist/
+.vitepress/cache/
+docs/.vitepress/dist/
+docs/.vitepress/cache/
+docs/.vitepress/.temp/
+.DS_Store
+.kuai.yaml
+
+# 模型密钥：只提交模板，不提交填过值的 .env
+.env
+**/.env
+!.env.example
+!**/.env.example
+
+# 教程原始素材 / 草稿保留在本地，不随 Pages 站点一起推送。
+drafts/
+
+# WorkBuddy 项目数据（会话记录、工作日志），不进入站点仓库
+.workbuddy/

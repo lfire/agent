@@ -1,0 +1,61 @@
+{
+  "stage": "L10",
+  "lessons": [
+    {
+      "no": 81,
+      "blocks": [
+        {"eid": "081-a", "at": 2, "section": {"kind": "prose", "title": "选拓扑先算信息要经过几跳", "paras": ["Router：用户 → 路由 → 专家 → 回答，一跳分发，适合意图清晰、专家边界稳定；但跨领域问题要来回路由，状态容易丢。Supervisor：用户 → 主 Agent → 子 Agent → Reviewer → 主 Agent，两跳且主 Agent 要读所有产物摘要，审计友好但它是上下文与成本瓶颈。", "Handoff：每个岗位把完整交接单交给下一个，跳数固定、责任清晰，但交接单缺字段就会丢状态。Swarm：成员之间自由移交，跳数不定，鲁棒但难评测、易循环委派，必须设全局步数预算。", "任务越需要审计，就越应该选跳数固定、产物显式的结构。还有一个更前置的判断：如果两个角色合并后提示词不会超预算也不互相干扰，就别拆——多 Agent 带来的上下文复制、消息传递与评测复杂度，都是实打实的成本。"]}},
+        {"eid": "081-b", "at": 4, "section": {"kind": "table", "title": "四种拓扑的瓶颈与护栏", "headers": ["拓扑", "跳数", "瓶颈", "必须加的护栏"], "rows": [["Router","1","跨领域反复路由","路由日志与状态透传"],["Supervisor","2","主 Agent 上下文","产物只回传路径"],["Handoff","固定","交接单不完整","交接 schema 校验"],["Swarm","不定","循环委派","全局步数预算"]]}}
+      ]
+    },
+    {
+      "no": 82,
+      "blocks": [
+        {"eid": "082-a", "at": 2, "section": {"kind": "prose", "title": "一份委派单为什么必须写全五项", "paras": ["goal 只说「生成第 3 章正文」还不够：inputs 要给出大纲的 URI 与版本（不放全文，否则主 Agent 的上下文在分发那一刻就被复制 N 份）；output 要写类型、必填字段与最大长度；constraints 要写「不得修改其它章节」「不得访问外部网络」「每个结论带引用」。", "done_when 是最容易被漏、却决定能否验收的一项：「schema 校验通过且 citations.length >= 3」是程序可判定的；「写得通顺」不是。budget 给 maxSteps 与 maxTokens，防止子任务把整轮预算吃光。", "回传的是产物路径 + 契约校验结果，主 Agent 再送 Reviewer 复验，不直接采信。这套结构和第 069 讲的 Artifact 契约是同一套思想，只是从「文件」推广到「跨 Agent 交付」。"]}},
+        {"eid": "082-b", "at": 4, "section": {"kind": "table", "title": "委派单五项与漏项后果", "headers": ["项", "漏了会怎样"], "rows": [["inputs（URI + 版本）","子任务用了旧版大纲"],["output（schema）","主 Agent 无法解析产物"],["constraints","越权访问或改坏别的文件"],["done_when","凭感觉收活、返工无法自动化"],["budget","一个子任务拖垮整轮"]]}}
+      ]
+    },
+    {
+      "no": 83,
+      "blocks": [
+        {"eid": "083-a", "at": 2, "section": {"kind": "prose", "title": "返工循环里「无进展」比「不合格」更该终止", "paras": ["Reviewer 的输出应是 { passed, issues[], severity, evidence }，每条 issue 映射到契约条款。子任务只带驳回项做定向返工，不重写全文——驳回理由越具体，成本越低；「再改好一点」只会带来随机重写。", "循环要有三个出口：review.passed 直接收活；sameIssues(issues, lastIssues) 说明连续两轮没有新证据，升级人工并附上两轮记录；达到 MAX_REWORK 也升级。继续第三轮通常只是烧钱。", "主 Agent 只维护任务状态，不亲自重写子产物，避免角色混淆；每轮返工的 issues 与产物版本都写进 Trace，才能统计「哪类问题在反复出现」。"]}},
+        {"eid": "083-b", "at": 4, "section": {"kind": "table", "title": "返工循环的判定表", "headers": ["情况", "判定主体", "动作"], "rows": [["passed = true","Reviewer","收活"],["issues 与上一轮相同","比较器","升级人工"],["轮次达上限","计数器","升级并标 REWORK_LIMIT"],["issues 不可执行","格式校验","视为无效驳回，要求补证据"]]}}
+      ]
+    },
+    {
+      "no": 84,
+      "blocks": [
+        {"eid": "084-a", "at": 2, "section": {"kind": "prose", "title": "共享状态的粒度比加锁更重要", "paras": ["把频繁写的字段按 owner 分区：每个子 Agent 只写自己的命名空间，共享区只放不可变事实与产物引用。冲突检测因此从「整份状态」缩小到「少数几个键」，性能与可诊断性都更好。", "消息总线要处理重复投递：每条消息带 message_id 与 version，消费端按 (agent_id, message_id) 去重。没有幂等消费，一次网络重传就会让子任务把同一件事做两遍。", "合并时用带版本的乐观策略：按 version 排序，遇到不兼容的 patch 抛 ConflictError 并升级，绝不静默「后写覆盖」。后者会让先完成方的证据凭空消失，而且 Trace 上很难看出发生了什么。"]}},
+        {"eid": "084-b", "at": 4, "section": {"kind": "table", "title": "三种共享方式的冲突特征", "headers": ["方式", "冲突形态", "处理"], "rows": [["共享 State 对象","并发写覆盖","reducer / owner 分区"],["消息总线","顺序与重复","message_id 幂等消费"],["Workspace 文件","版本冲突与脏读","文件锁 + stale 标记"]]}}
+      ]
+    },
+    {
+      "no": 85,
+      "blocks": [
+        {"eid": "085-a", "at": 2, "section": {"kind": "prose", "title": "横评时先问「谁决定下一个发言者」", "paras": ["AutoGen 用可对话 Agent 与 GroupChat，Selector 让模型决定下一个发言者，灵活但轨迹难复现、成本波动大，适合探索与人机协作。CrewAI 用 Role + Task + Crew，顺序或层级由任务编排决定，适合角色分工明确的流水线。", "MetaGPT 用 Action / Role / Team + SOP，每一步有固定产物模板，轨迹可复现、易评测，适合「软件公司式」多角色交付，灵活度较低。", "这个差异决定三件事：能不能回归测试、出问题时能不能定位到具体角色、以及成本是否可预测。按功能清单比框架，很容易选出 Demo 最快、上线最难的那个。"]}},
+        {"eid": "085-b", "at": 4, "section": {"kind": "table", "title": "三种范式的可复现性对比", "headers": ["框架", "发言者由谁定", "轨迹", "适合"], "rows": [["AutoGen","模型 Selector","难复现","探索、人机协作"],["CrewAI","任务顺序","较稳定","角色流水线"],["MetaGPT","SOP 产物","最稳定","可审计交付"]]}}
+      ]
+    },
+    {
+      "no": 86,
+      "blocks": [
+        {"eid": "086-a", "at": 2, "section": {"kind": "prose", "title": "MCP 与 A2A 分层，而不是二选一", "paras": ["MCP 的对象是工具、资源与模板，调用形态是 tools/list、tools/call，被调用方通常没有自主规划能力；A2A 的对象是能自主完成任务的 Agent，调用形态是 tasks/send 与 artifacts，被调用方有自己的 Runtime 与状态。", "一个远程 Agent 内部完全可以再用 MCP 连自己的工具——两者是分层关系。判断口径很简单：对面会不会「自己想好几步再交结果」？会，就用任务协议；不会，只是执行一个函数，用工具协议。", "任务状态机至少覆盖 submitted / working / input-required / completed / failed / canceled 六态。每次转换都要带时间戳与触发者，否则跨组织的争议无法裁决「是谁在什么时候停了任务」。Card 只是发现入口，调用仍需独立鉴权。"]}},
+        {"eid": "086-b", "at": 4, "section": {"kind": "table", "title": "六个任务状态与触发动作", "headers": ["状态", "含义", "谁触发"], "rows": [["submitted","任务已受理","Client"],["working","执行中","Server"],["input-required","需要补充信息","Server"],["completed","工件已回传","Server"],["failed","执行失败","Server"],["canceled","被取消","Client / 管理员"]]}}
+      ]
+    },
+    {
+      "no": 87,
+      "blocks": [
+        {"eid": "087-a", "at": 2, "section": {"kind": "prose", "title": "服务端该暴露什么、不该暴露什么", "paras": ["Server 的 execute 里，每一步都通过 EventBus 发布状态：先 working + 「读取大纲」，再 working + 中间工件 URI，Reviewer 不通过则抛 needs-input 并带上 issues，最后 completed + 最终工件 URI。", "不要把内部 messages 或 Trace 原样回传：那既泄露提示词，也把调用方绑死在你的实现上。只暴露任务状态、工件 URI 与结构化错误，内部重构才不会破坏契约。", "跨组织调用还要有任务级预算、可撤销的 task_id 与独立鉴权。客户端断线后按 task_id 重连并补偿错过的状态事件，而不是重新提交一个新任务——后者会让对方把长任务跑两遍。"]}},
+        {"eid": "087-b", "at": 4, "section": {"kind": "table", "title": "客户端与服务端各自的契约", "headers": ["方", "必须做", "禁止"], "rows": [["Client","带契约与鉴权、按 task_id 补偿事件","断线就重新提交任务"],["Server","发布状态与工件、不回传内部消息","把 messages 当工件"],["双方","记录时间戳与触发者","共享内部状态"]]}}
+      ]
+    },
+    {
+      "no": 88,
+      "blocks": [
+        {"eid": "088-a", "at": 2, "section": {"kind": "prose", "title": "事件流里每个字段都对应一个前端控件", "paras": ["TEXT_MESSAGE_CONTENT 逐字渲染回答；TOOL_CALL_START / ARGS / END 渲染工具卡片从「调用中」到「完成」的状态；STATE_DELTA 更新进度条；INTERRUPT_REQUEST 弹出审批入口；RUN_FINISHED 收尾。事件带 step 与 toolCallId，前端才能把参数、结果与文本排到同一条时间线上。", "断线后按 run_id + 游标补偿错过的事件，而不是让用户刷新后丢失全部上下文。模型内部状态不可读取，重新生成也不是原来的轨迹——可重放的事件流才是唯一可靠来源。", "跨组织信任另有五问：对方是谁（Card + 签名校验）、能做什么（任务级 scope）、花了多少（Token/费用上限）、结果可信吗（工件哈希 + 本地 Reviewer 复验）、出问题怎么办（取消、撤销授权、完整审计）。"]}},
+        {"eid": "088-b", "at": 4, "section": {"kind": "table", "title": "事件类型与前端渲染", "headers": ["事件", "字段", "渲染"], "rows": [["TEXT_MESSAGE_CONTENT","delta","逐字输出"],["TOOL_CALL_START / END","toolCallId / name / ok","工具状态卡片"],["STATE_DELTA","from / to","进度条与状态标签"],["INTERRUPT_REQUEST","payload / options","审批弹窗"],["RUN_FINISHED","reason / usage","结束态与成本摘要"]]}}
+      ]
+    }
+  ]
+}

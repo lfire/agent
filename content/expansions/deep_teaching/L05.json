@@ -1,0 +1,205 @@
+{
+  "stage": "L5",
+  "items": [
+    {
+      "no": 41,
+      "chapters": [
+        {
+          "title": "把 ReAct 的一步拆成五个动作",
+          "paras": [
+            "examples/atlas/runtime.mjs 的 createRuntime().run() 里，每一步固定做五件事：guard（循环开头检查硬预算，代码里是 `for (let step = 0; step < maxSteps; step++)`）、model（取脚本里下一条 reply 并 trace.emit model.call）、observe（把 assistant 消息 push 进 messages）、act（遍历 tool_calls 调 execute() 并回注 tool 消息）、checkpoint（把 { step, state:{ done:false, messages: messages.length } } 存进 checkpoints）。",
+            "Thought → Action → Observation 的教学说法容易让人误以为 Thought 是一段必须生成给模型看的文字。工程上更准确的是：**Thought 就是这一轮模型的输出，Action 是其中的 tool_calls，Observation 是随后被回注的 tool 消息**。三者都是 messages 里的具体条目，不是抽象概念。跑 node examples/atlas/run.mjs 打印 trace.events，能逐条看到它们。"
+          ],
+          "code": {
+            "title": "一步的骨架（guard → 模型 → 执行 → 回注）",
+            "lang": "js",
+            "body": "for (let step = 0; step < maxSteps; step++) {\n  const reply = script[Math.min(cursor++, script.length - 1)]\n  trace.emit({ step, type: 'model.call', tokens: reply.usage?.total_tokens || 0 })\n  messages.push({ role: 'assistant', content: reply.content ?? null, ...(reply.tool_calls?.length ? { tool_calls: reply.tool_calls } : {}) })\n  if (!reply.tool_calls?.length) return { answer: reply.content, steps: step + 1, trace }\n  for (const call of reply.tool_calls) { /* execute + 回注 */ }\n}",
+            "note": "第 045 讲会在这段前面补重复检测与多维预算；第 048 讲要求你能逐行解释每一处确定性保证。"
+          }
+        },
+        {
+          "title": "ReAct 什么时候会失效",
+          "paras": [
+            "三类失效要能一眼认出。一是不需要多步却硬循环：问「今天星期几」也走两步 ReAct，白白多一次模型调用。二是需要全局规划：写一份 12 页报告，ReAct 每一步只看眼前，写到第 8 页才发现第 2 页的结构选错了，回头代价极高——这是 043 讲 Plan-and-Execute 的用武之地。三是重复与振荡：参数稍变但语义相同的动作反复出现，靠第 045 讲的 seen Map 拦。",
+            "判断准则：任务是否能被「下一步该做什么」这个局部问题完整决定？能，ReAct 足够；不能，需要显式计划与依赖图。别把 ReAct 当默认架构，它只是最简单的一类控制流。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 42,
+      "chapters": [
+        {
+          "title": "一条足以复现失败的 Trace 长什么样",
+          "paras": [
+            "最小事件集四类：model.call（step、tokens、finish_reason）、tool.call（step、tool、tool_call_id、status、error_code）、guard.stop（step、reason）、verify.ok（step、reason），再加 run_id 与 session_id 把一次任务串起来。examples/starter/trace.mjs 的 model()/tool()/guard() 三个方法、atlas/runtime.mjs 的 emit() 都是这个形状。缺 error_code，事后只能看到「失败」却不知道是哪类失败；缺 step，无法判断事件先后。",
+            "可复现的标准是：拿到 run_id 就能回答五个问题——当时跑了哪几步、每步调了什么工具、参数是什么（脱敏后）、哪一步失败及错误码、模型最后基于哪些观测收束。第 099 讲的失败归因、第 103 讲的 SLO 告警，全部建立在这五问可答之上。"
+          ],
+          "code": {
+            "title": "一条真实失败轨迹",
+            "lang": "text",
+            "body": "run_id=r-2026-11-28-07  identity=viewer\n#0 model.call   tokens=756\n#0 tool.call    refund      status=error  error_code=FORBIDDEN\n#1 model.call   tokens=1104\n#1 tool.call    query_order status=ok\n#1 verify.ok    reason=answer\n#1 guard.stop   reason=none",
+            "note": "看到 FORBIDDEN 就该查权限矩阵，而不是改提示词；字段齐全才能做这种一步归因。"
+          }
+        },
+        {
+          "title": "脱敏与可追溯要同时满足",
+          "paras": [
+            "starter/trace.mjs 的 redact(args) 遍历参数键，命中 /key|token|secret|password/i 就把值换成 '***'，其余保留。这个取舍很重要：全部打码会让排障失去线索（不知道传了哪个订单号），完全不打码会把密钥写进日志。按字段名脱敏，是最小可用平衡。",
+            "还有一处容易漏：审计日志需要保留**原始长度与哈希**而不只是明文或星号，否则「这次传的和上次是不是同一份参数」无法判断。生产里再加访问控制和留存期限（第 101 讲），日志本身也要按租户隔离——能读 Trace 的人往往能看到比答案更多的信息。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 43,
+      "chapters": [
+        {
+          "title": "给一份 12 页报告画依赖图",
+          "paras": [
+            "目标「生成季度经营分析报告」。拆成七个节点：① 拉销售数据（无依赖）② 拉成本数据（无依赖）③ 拉去年基线（无依赖）④ 计算同比（依赖 ①③）⑤ 归因异动（依赖 ④）⑥ 写正文（依赖 ④⑤）⑦ 出图与复核（依赖 ⑥）。①② ③ 可并行，④ 必须等 ①③，⑥ 不能提前启动。把这张图显式写出来，才能做到「某一步失败只重做它和它的下游」。",
+            "ReAct 处理这个任务时，模型在第 1 步只知道「先拉数据」，不知道第 6 步需要什么格式的产物；等写到正文才发现缺少去年基线，又要回头补。Plan-and-Execute 的收益不是更聪明，而是**把依赖与产物契约提前固定**，让失败可局部化、进度可展示、并行可调度。"
+          ],
+          "code": {
+            "title": "带依赖的计划节点",
+            "lang": "js",
+            "body": "const plan = [\n  { id: 1, name: 'sales',   needs: [], artifact: 'sales.csv' },\n  { id: 2, name: 'cost',    needs: [], artifact: 'cost.csv' },\n  { id: 3, name: 'baseline',needs: [], artifact: 'base.csv' },\n  { id: 4, name: 'yoy',     needs: [1, 3], artifact: 'yoy.json' },\n  { id: 6, name: 'draft',   needs: [4, 5], artifact: 'draft.md' }\n]\nconst ready = plan.filter(n => n.needs.every(d => done.has(d)))",
+            "note": "第 069 讲的产物版本控制、第 072 讲的演示文稿流水线，都用这种 needs 数组表达依赖。"
+          }
+        },
+        {
+          "title": "计划不是一次生成完就不改",
+          "paras": [
+            "第 4 步算同比时发现去年基线口径变了（含税改不含税），这时需要 Replanning：把 ④ 及其下游 ⑤⑥⑦ 标记为待重做，保留 ①② ③ 已完成的产物，重算后从 ④ 继续。关键是「已完成产物不丢」——第 044 讲的 Plan State 与第 069 讲的产物版本，就是为此存在的。",
+            "局部重规划的触发条件必须**可判定**，不能交给模型说「我觉得要重来」。用完成判据表达：每个节点带一个 verify 函数（产物存在 + 校验通过 + 版本匹配），任一不满足就把该节点与下游重新置为 pending。这样重规划是状态机的一次迁移，而不是一段玄学推理。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 44,
+      "chapters": [
+        {
+          "title": "把「写完了」写成可判定的判据",
+          "paras": [
+            "坏判据：「报告已经写好」「模型说完成了」。好判据是三条同时成立：产物文件存在且非空、JSON Schema 校验通过、每个数字都能在 Trace 里找到对应计算步骤。atlas/runtime.mjs 收束时做的 verify 就是这个思路的最小版：若答案文本里出现「已退款 | 已发送」这类声称，而 Trace 里成功的 tool.call 数为 0，直接抛 `CLAIM_WITHOUT_EVIDENCE`。",
+            "这条断言值得单独体会：它不检查答案「像不像对的」，而是检查**声称的动作有没有证据**。第 046 讲把它扩成对空结果、证据冲突、幻觉动作的系统校验；第 093 讲再扩成「报告里每个数字可追溯」。三者是同一条原则在不同层的展开。"
+          ],
+          "code": {
+            "title": "收束前的证据校验",
+            "lang": "js",
+            "body": "const okTools = trace.events.filter(e => e.type === 'tool.call' && e.status === 'ok').length\nconst claims = /已退款|已发送/.test(String(reply.content || ''))\nif (claims && okTools === 0) throw new Error('CLAIM_WITHOUT_EVIDENCE')\ntrace.emit({ step, type: 'verify.ok', reason: 'answer' })",
+            "note": "examples/atlas/runtime.mjs · 把正则换成业务动作清单，就是生产版的 verify。"
+          }
+        },
+        {
+          "title": "Plan State 该存什么",
+          "paras": [
+            "最小集合：每个节点的 status（pending/running/done/failed）、artifact 路径与版本、attempt 次数、last_error、以及一个全局 revision。缺 attempt，重试次数无法计入预算；缺 artifact 版本，局部重做后下游可能继续用旧产物；缺 revision，并发的两个执行器会互相覆盖状态。",
+            "atlas/runtime.mjs 的 checkpoints 数组已经演示了最小形态：`checkpoints.push({ step, state: { done:false, messages: messages.length } })`。第 050 讲的 Checkpointer 会把它持久化到数据库、第 067 讲用它做服务重启后的断点恢复。先看懂这个内存版，再理解后面的持久化版会容易得多。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 45,
+      "chapters": [
+        {
+          "title": "重复动作检测的三行代码",
+          "paras": [
+            "atlas/runtime.mjs 里有一个 `const seen = new Map()`，对每个 tool_call 算 key = `${call.name}:${JSON.stringify(call.args || {})}`，计数达到 2 就 emit guard.stop REPEATED_ACTION 并 return。注意 key 包含**规范化后的参数**：只比工具名会把「查 9527」和「查 9528」误判成重复；只比参数又会漏掉不同工具的相同入参。",
+            "跑 node examples/starter/run.mjs --stub --case=loop 能看到程序在第 2 步就中断，而不是跑满 MAX_STEPS=8。这条保证的价值在账单上：一个死循环若跑到 8 步、每步 1,500 Token，单次任务多花约 12,000 输入 Token；若并发二十个任务，一小时内就能烧掉可观的费用。"
+          ],
+          "code": {
+            "title": "重复检测与硬预算的顺序",
+            "lang": "js",
+            "body": "const key = `${call.name}:${JSON.stringify(call.args || {})}`\nconst n = (seen.get(key) || 0) + 1\nseen.set(key, n)\nif (n >= 2) {\n  trace.emit({ step, type: 'guard.stop', reason: 'REPEATED_ACTION' })\n  return { stopped: 'REPEATED_ACTION', steps: step + 1, trace }\n}",
+            "note": "检测在 execute() 之前：先拦再执行，避免第二次调用已经产生副作用才被叫停。"
+          }
+        },
+        {
+          "title": "预算不能只有步数一维",
+          "paras": [
+            "三维预算各有职责：步数（防死循环）、Token / 金额（防长上下文把成本吃穿）、墙钟时间（防某个工具挂住整个任务）。三者都要在**每步开头**检查，而不是结束时统计；atlas/runtime.mjs 的 guard 注释写着「硬约束先于任何推理」，就是这个位置。",
+            "一个隐性冲突：第 024 讲把 MAX_STEPS 从 8 改成 2，param-error 场景需要 3 步就会被截断，看似「预算生效」其实是预算与可恢复重试互相挤占。工程做法是把重试计入独立配额、把 Token 预算按步骤动态分配，并在 guard.stop 的 reason 里区分 STEP_LIMIT / TOKEN_LIMIT / TIMEOUT / REPEATED_ACTION——四种终止对应四种完全不同的修复动作。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 46,
+      "chapters": [
+        {
+          "title": "空结果、证据冲突、幻觉动作要分开处理",
+          "paras": [
+            "空结果：工具返回 { ok:true, value:[] }，容易被误当成「查过了、没问题」。要区分「没查到」与「查到了但为空」——第 033 讲的拒答逻辑就是靠这个区分。证据冲突：两个工具对同一订单给出不同状态，不能让模型挑一个顺眼的，应带上时间戳与来源让规则按「最新且可信」选，或明确转人工。幻觉动作：答案声称已退款但 Trace 里没有成功事件，atlas/runtime.mjs 的 CLAIM_WITHOUT_EVIDENCE 直接抛错。",
+            "三类失败的共同点是：**答案文本本身看起来都很正常**。所以校验必须发生在文本之外——查 Trace、查产物文件、查状态机。这也是为什么第 042 讲要求 Trace 字段齐全：校验器没有证据可用，就只能退化成「再问一次模型」，那就又回到概率系统里了。"
+          ]
+        },
+        {
+          "title": "校验器自己也要有反馈回路",
+          "paras": [
+            "阈值型校验器（例如「答案必须含至少 2 条引用」）会被逐渐绕过：模型学会塞两条无关引用凑数。所以要定期用标注样本回测校验器本身的准确率，统计误拦（好答案被拒）与漏拦（坏答案放行）两条曲线，并据此调整规则。有反馈回路，校验器才不会越用越松或越用越紧。",
+            "第 098 讲用 LLM-as-a-Judge 做主观维度评分时，也要做同样的校准：先抽 50 条人工标注，量出裁判与人的一致率，再决定哪些维度能用裁判、哪些必须用规则。规则和裁判的分工，是第 097 讲六层评分里最实操的一环。"
+          ],
+          "code": {
+            "title": "把三类校验写成可返回的枚举",
+            "lang": "js",
+            "body": "function verify(reply, trace, artifacts) {\n  if (/已退款|已发送/.test(reply.content || '') && !trace.hasOk('refund'))\n    return { ok: false, code: 'CLAIM_WITHOUT_EVIDENCE' }\n  if (trace.emptyResults && !reply.refused) return { ok: false, code: 'EMPTY_AS_SUCCESS' }\n  if (conflicting(trace.sources)) return { ok: false, code: 'EVIDENCE_CONFLICT' }\n  if (!artifacts.every(a => a.exists && a.schemaOk)) return { ok: false, code: 'ARTIFACT_INVALID' }\n  return { ok: true }\n}",
+            "note": "返回 code 而不是布尔值，第 047 讲才能按 code 选恢复策略。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 47,
+      "chapters": [
+        {
+          "title": "按错误码选恢复策略，不靠模型自觉",
+          "paras": [
+            "一张可直接落地的表：INVALID_PARAM / 可恢复 → 回注错误让模型改参数，重试配额 1–2 次；TIMEOUT / 在途未知 → 先查任务状态再决定是否重发（第 029 讲），绝不盲目重试写操作；NOT_FOUND → 换查询条件或补检索；FORBIDDEN → 终止并记审计，不重试；EVIDENCE_CONFLICT → 转人工；STEP_LIMIT → 保留已完成产物并升级，让用户看到进度而不是一句失败。",
+            "恢复过程有三个不变量：不破坏幂等（重试带同一个 idempotencyKey）、不绕过预算（重试计入独立配额但不重置步数上限）、不丢已完成产物（局部重做只影响相关节点）。漏掉任何一条，恢复动作本身就会成为新故障源。"
+          ],
+          "code": {
+            "title": "恢复策略表驱动，而不是散落的 if",
+            "lang": "js",
+            "body": "const POLICY = {\n  INVALID_PARAM:      { action: 'retry',  quota: 2 },\n  TIMEOUT:            { action: 'query',  then: 'resume' },\n  NOT_FOUND:          { action: 'rewrite_query' },\n  FORBIDDEN:          { action: 'abort',  audit: true },\n  EVIDENCE_CONFLICT:  { action: 'human' },\n  STEP_LIMIT:         { action: 'checkpoint_and_escalate' }\n}\nconst p = POLICY[result.error?.code] || { action: 'human' }",
+            "note": "新增一种错误只改表，不必改循环——与第 022 讲的错误分类表是同一套设计。"
+          }
+        },
+        {
+          "title": "人工升级不是「弹个对话框」",
+          "paras": [
+            "升级时要交给人的不是一句「任务失败」，而是四件东西：当前 Plan State（哪几步完成、卡在哪一步）、相关 Trace 片段（最近三步的事件）、已完成产物链接、以及可选的恢复动作（重试 / 跳过 / 驳回 / 换个参数）。第 068 讲的 __interrupt__ 与第 071 讲的通知，都是为了让这份上下文完整送达。",
+            "一个具体对照：只发「退款失败请处理」，值班要花十几分钟翻日志；带上 run_id、step=3、error_code=FORBIDDEN、identity=viewer、已完成的 query_order 结果，一分钟内就能判断是权限配置问题还是攻击。可观测性投入的回报，几乎都在这一刻兑现。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 48,
+      "chapters": [
+        {
+          "title": "逐行说出 Runtime 的六处确定性保证",
+          "paras": [
+            "读 examples/atlas/runtime.mjs 时按六处对照：① `for (step < maxSteps)` 是步数硬预算；② `trace.emit model.call` 保证每轮模型调用可计账；③ `messages.push(assistant)` 与后面的 `messages.push(tool)` 保证消息链配对；④ `seen` Map 保证重复动作在执行前被拦；⑤ `CLAIM_WITHOUT_EVIDENCE` 保证收束答案有证据；⑥ `checkpoints.push` 保证任意一步的状态可恢复。",
+            "再看 execute() 一侧的两处：tools.mjs 的 scope 复验保证身份不被模型入参覆盖，effects Map 保证写操作幂等。八处合起来，就是这个 Runtime 相对「把模型输出直接当结果」多出来的全部工程价值。第 048 讲的通关标准不是背下这八条，而是能指着源码行号说出来。"
+          ]
+        },
+        {
+          "title": "用四个变体验证自己真的读懂了",
+          "paras": [
+            "动手做四次小改动，每次预测输出再验证：把 maxSteps 从 8 改成 1，normal 场景应返回 STEP_LIMIT；把 seen 的阈值从 2 改成 3，loop 场景会多跑一步才停；把 verify 的正则删掉，人为构造一条「已退款」但无工具事件的脚本，应不再抛错（说明这层保障失效）；把 checkpoints.push 注释掉，断点恢复就无从谈起（第 050 讲会直接暴露）。",
+            "这种「改一处 → 预测 → 观察」的练法，比通读十遍源码有效。第 099 讲做失败归因、第 103 讲做灰度回滚时，判断依据同样来自对这八处保证的熟悉程度：知道哪一处的改动会带来哪种可观测的变化。"
+          ],
+          "code": {
+            "title": "一条命令复跑 Runtime 相关断言",
+            "lang": "bash",
+            "body": "node examples/atlas/run.mjs\n# 14 条断言中与本阶段直接相关的：\n#   工具白名单与参数校验 / 重复动作终止 / 声称无证据被拒 / 检查点可恢复",
+            "note": "完整断言清单见 examples/atlas/README.md；第 104 讲会用它做端到端验收。"
+          }
+        }
+      ]
+    }
+  ]
+}

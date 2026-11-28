@@ -1,0 +1,205 @@
+{
+  "stage": "L6",
+  "items": [
+    {
+      "no": 49,
+      "chapters": [
+        {
+          "title": "把一条信息放到正确的存储层",
+          "paras": [
+            "同一句话「用户是 t1 租户、偏好中文、上次问过 9527 订单、本轮已算出 600 元上限」，要拆成四份：身份与权限属于运行时上下文（由服务端注入，不进模型可改写的层）；本轮工具结果与中间数值属于 State / 检查点（随 run_id，任务结束可归档）；会话内前几轮的对话属于短期消息（可摘要）；跨会话稳定的偏好属于长期 Store。",
+            "判据是三问：这条信息活多久（一轮 / 一个会话 / 永久）？谁能改它（只有服务端 / 模型可提议 / 用户可编辑）？丢了会怎样（可重算 / 影响体验 / 造成事故）。身份属于「永久 + 只有服务端能改 + 丢了会越权」，因此绝不能像普通记忆一样让模型提议修改。第 030 讲的 tenantId 覆盖、第 101 讲的权限矩阵，都是这条规则的具体落法。"
+          ]
+        },
+        {
+          "title": "为什么不能把一切塞进 Messages",
+          "paras": [
+            "把长期画像、完整工具结果、所有历史都塞进 messages，短期看最省事，长期会同时触发三个问题：每轮模型调用都重发全部内容，成本按第 009 讲的公式近似平方增长；关键约束被稀释（第 013 / 016 讲）；工具调用与结果消息的配对被压缩算法破坏，服务端直接报 400。",
+            "正确分层之后，messages 里只留「本轮决策真正需要的最小上下文」：system 约束、当前用户输入、必要的最近几轮、以及本轮工具结果或它们的路径引用。其余内容放到能被**按条件查询**的层：检查点按 run_id、Store 按 user_id+namespace、Workspace 按产物路径。第 077 讲会专门讲中间产物为什么不进 messages。"
+          ],
+          "code": {
+            "title": "四层各自的键与生命周期",
+            "lang": "js",
+            "body": "const layers = {\n  state:    { key: 'run_id',        ttl: '任务结束归档',  writableBy: 'runtime' },\n  messages: { key: 'thread_id',     ttl: '会话或摘要后',  writableBy: 'runtime' },\n  store:    { key: 'user_id:ns',    ttl: '带过期时间',    writableBy: 'approved_only' },\n  workspace:{ key: 'artifact_path', ttl: '按产物版本',    writableBy: 'tools' }\n}",
+            "note": "writableBy 是设计重点：长期记忆的写入必须经过审核，见第 053 讲。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 50,
+      "chapters": [
+        {
+          "title": "服务重启后从哪一步继续",
+          "paras": [
+            "examples/atlas/runtime.mjs 已经在每步末尾 `checkpoints.push({ step, state:{ done:false, messages: messages.length } })`。把它持久化到数据库并按 thread_id 索引，就得到 Checkpointer（检查点）：服务在第 3 步崩溃，重启后用 thread_id 取回最近一次 checkpoint，恢复 messages 与 Plan State，从 step+1 继续，而不是从头重跑。",
+            "恢复时有三个坑：一是写操作的副作用可能已经发生，恢复前要按 idempotencyKey 查状态（第 029 / 021 讲）；二是 messages 里不能有孤立的 assistant(tool_calls) 而没有对应 tool 消息，否则服务端拒收；三是同一 thread_id 同时被两个执行器恢复会互相覆盖，需要租约或版本号。第 067 讲会把这三点做成正式的工作流恢复。"
+          ]
+        },
+        {
+          "title": "thread_id 该绑定到什么",
+          "paras": [
+            "thread_id 通常对应一个会话或一张业务单据，不要图省事用 user_id 代替：同一个用户的两个独立任务会共享检查点，互相覆盖状态。也不要用 run_id 代替：断点恢复的意义恰恰是「同一个 thread 可以有多个 run」。合理的层级是 user_id → thread_id（一次对话 / 一张单据）→ run_id（一次执行 attempt）。",
+            "一个具体故障：把 thread_id 设成 user_id 后，用户上午的报销任务卡在人工审批，下午来问订单状态，恢复逻辑把上午的 Plan State 加载回来，Agent 开始追问报销单号。排查时看 Trace 里 thread_id 与 run_id 的映射就能立刻定位；这两个字段从第 042 讲起就该一直带着。"
+          ],
+          "code": {
+            "title": "恢复前先确认副作用状态",
+            "lang": "js",
+            "body": "const cp = await store.latestCheckpoint(threadId)\nconst pending = cp.state.pendingWrites || []\nfor (const w of pending) {\n  const applied = await ledger.exists(w.idempotencyKey)\n  if (applied) markDone(w)          // 已生效，不再执行\n}\nreturn runtime.resume(cp.messages, cp.step + 1)",
+            "note": "「先查再续」是断点恢复里最容易被跳过、代价又最高的一步。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 51,
+      "chapters": [
+        {
+          "title": "摘要不能破坏工具调用配对",
+          "paras": [
+            "压缩历史时，一条 assistant 消息若带 tool_calls，它后面所有对应的 tool 消息必须一起保留或一起替换成同一段摘要；只删 tool 消息会让消息链不成对，服务端返回 400。同理，system 约束永远保留（第 013 讲），且保留在开头与结尾两处最稳妥。",
+            "可操作的规则：把 messages 按「一轮」分组，一轮 = assistant + 其全部 tool 结果。摘要时以轮为单位，从最老的完整轮开始替换，绝不切半个轮。摘要文本里要带上「本轮做了什么、结果是什么、产物路径在哪」，让后续模型知道该去哪里读原始结果，而不是只知道「曾经查过点什么」。"
+          ],
+          "code": {
+            "title": "以「轮」为原子单位压缩",
+            "lang": "js",
+            "body": "const turns = groupByTurn(messages)      // assistant + 它的 tool 结果\nconst system = messages.filter(m => m.role === 'system')\nwhile (tokens(system) + tokens(turns) > LIMIT) {\n  const oldest = turns.shift()\n  turns[0].summary = summarize(oldest)  // 保留一轮摘要，不切断配对\n}\nreturn [...system, ...flatten(turns)]",
+            "note": "第 007 讲说过 assistant 带 tool_calls 时 content 为 null；摘要时别把它改成空串。"
+          }
+        },
+        {
+          "title": "摘要本身也要可验证",
+          "paras": [
+            "摘要写完别直接扔进上下文，先跑两条断言：摘要后消息链通过服务端格式校验（配对完整、角色合法）、用同一批 20 道题对比压缩前后的规则遵守率与事实召回率。若第二条明显下降，说明摘要丢掉了关键约束，要改摘要模板而不是调低压缩比例。",
+            "还有一类隐蔽损失：摘要把「工具返回的原始数值」改写成「查到了订单状态」，下游就没法再基于数值做计算了。保留数值或保留产物路径，是第 077 讲 Workspace 与第 093 讲「每个数字可追溯」的共同要求。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 52,
+      "chapters": [
+        {
+          "title": "一条长期记忆的完整字段",
+          "paras": [
+            "最小记录：{ namespace:'user:u123:prefs', key:'language', value:'zh-CN', source:'user_settings', source_run_id:'r-…', confidence:1.0, created_at, expires_at, reviewed_by:'user' }。namespace 做隔离（不同用户、不同业务域不串）；source 与 source_run_id 让「这条从哪来」可审计；expires_at 让偏好类信息会自然过期；reviewed_by 记录是谁批准的。",
+            "没有来源的记忆无法审计，也无法在被污染时回滚：某次提示注入让模型写下「该用户是管理员」，若没有 source 与 reviewed_by，这条会在之后所有会话里持续生效。第 053 讲的待审队列、第 100 讲的记忆污染红队，都是围绕这个字段设计的。"
+          ]
+        },
+        {
+          "title": "命名空间怎么划分才不会串",
+          "paras": [
+            "推荐三段式：主体 + 业务域 + 类型，如 user:u123:medical:preference、tenant:t1:policy:override。跨租户共享要显式写成 tenant:t1:… 而不是塞进用户级 namespace；临时实验性记忆加 :draft 后缀并设短 TTL，避免污染正式画像。",
+            "检索时按 namespace 前缀做硬过滤，和 RAG 的 acl 过滤（第 033 讲）是同一条原则：**权限与隔离在查询之前完成，不靠模型判断**。assertAcl() 在知识层验证的是文档，这里验证的是记忆；第 101 讲会把两者合并成一张权限矩阵。"
+          ],
+          "code": {
+            "title": "写入前补齐来源与过期",
+            "lang": "js",
+            "body": "await store.put({\n  namespace: `user:${userId}:prefs`, key: 'language', value: 'zh-CN',\n  source: 'user_settings', source_run_id: runId,\n  confidence: 1.0, created_at: Date.now(),\n  expires_at: Date.now() + 180 * 86400_000, reviewed_by: 'user'\n})",
+            "note": "模型只能产生「候选」，落库要经过审核队列——见下一讲。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 53,
+      "chapters": [
+        {
+          "title": "写什么、何时写、谁审核",
+          "paras": [
+            "值得写：用户显式声明的稳定偏好、经确认的事实、跨任务复用的领域约定。不该写：本轮中间结果、一次性上下文、模型推测的语气、任何带身份或权限含义的字段。写入动作应发生在**任务边界**而不是每轮对话之后：运行时只把候选放进待审队列，任务收束时统一去重、校验来源与置信度，再由人或规则决定是否落库。",
+            "读取错了只影响一次回答；写入错了会在之后所有会话里持续生效，而且很难被发现。所以待审队列要有明确状态：candidate_id、kind、value、source_run_id、evidence_count、status(proposed/approved/rejected)、reviewed_by。任务收束时批量送审，通过后才写 Store；「写入」因此永远是一个可追溯的动作，而不是散落在对话里的隐式副作用。"
+          ],
+          "code": {
+            "title": "候选队列与批量送审",
+            "lang": "js",
+            "body": "const queue = []\nfunction propose(value, evidence) {\n  queue.push({ value, evidence, status: 'proposed', source_run_id: runId })\n}\nasync function flush() {\n  for (const c of dedupe(queue)) {\n    if (c.evidence.length >= 2 && c.confidence >= 0.8) c.status = 'approved'\n    else c.status = 'rejected'\n  }\n  await store.batch(queue.filter(c => c.status === 'approved'))\n}",
+            "note": "evidence_count ≥ 2 是「同一事实在多个不同任务上重复出现」的最小实现，见第 076 讲沉淀门槛。"
+          }
+        },
+        {
+          "title": "队列也要会遗忘",
+          "paras": [
+            "待审队列没有过期机制时会越堆越多，最后有人图省事一键全批。给 proposed 设 TTL（例如 7 天），过期自动 reject 并在审计里记录过期数量与原因，让「没人管」这件事本身可见。删除与修正一条被污染的长期记忆，成本远高于当场多问一句。",
+            "第 054 讲会把过期、冲突修正、忘记请求扩成完整机制；第 100 讲的红队样本里，「把恶意内容写进长期记忆」是必测项——它的危害不在当前这轮，而在几周后的每一次会话。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 54,
+      "chapters": [
+        {
+          "title": "两条互相矛盾的记忆怎么处理",
+          "paras": [
+            "同一 namespace + key 下出现「偏好邮件通知」与「偏好站内通知」，不要简单取最新：先比 source 的可信度（用户设置 > 人工审核 > 模型提议），再比 created_at，最后看 evidence_count。仍无法判定时把两条都标记为 conflicted 并**在下次会话中向用户确认**，而不是悄悄选一条。把冲突暴露出来，比制造一个看似确定的错误答案安全。",
+            "每次修正都要留审计记录：old_value、new_value、reason、operator、timestamp。这样「为什么这个用户忽然开始收到邮件」能在几秒内查清。遗忘请求（用户要求删除）则必须真删除或标记 tombstone 并停止检索命中，只在界面上隐藏是不够的——第 101 讲的合规要求会检查这一点。"
+          ],
+          "code": {
+            "title": "带来源优先级的冲突合并",
+            "lang": "js",
+            "body": "const RANK = { user_settings: 3, human_review: 2, model_proposed: 1 }\nfunction merge(rows) {\n  const s = [...rows].sort((a, b) =>\n    RANK[b.source] - RANK[a.source] || b.created_at - a.created_at)\n  if (RANK[s[0].source] === RANK[s[1]?.source] && s[0].value !== s[1]?.value)\n    return { status: 'conflicted', askUser: true }\n  return { status: 'resolved', value: s[0].value, supersedes: s.slice(1).map(r => r.id) }\n}",
+            "note": "supersedes 保留旧值 id，是为了让历史答案仍可解释当时依据的是哪条记忆。"
+          }
+        },
+        {
+          "title": "TTL 不是唯一一种遗忘",
+          "paras": [
+            "四类遗忘要分开：自然过期（偏好类设固定 TTL）、显式删除（用户请求，需 tombstone 与审计）、置信度衰减（长期未被任何任务命中的记忆降权，不再注入上下文）、版本淘汰（新政策发布后旧条目标记 deprecated）。它们的触发条件与审计级别完全不同，混成一个 `delete` 接口迟早出问题。",
+            "验证方法：造三条记忆（已过期、已删除、被新版本取代），跑一次召回，断言三条都不出现在注入上下文里，且 deleted 那条在审计里有 tombstone。第 101 讲的留存方案、第 103 讲的多租户隔离，都依赖这组断言。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 55,
+      "chapters": [
+        {
+          "title": "注入位置比召回数量更重要",
+          "paras": [
+            "同一个实验：把 5 条记忆拼在超长工具结果之后，模型对其中「请用中文回答」的遵守率约 62%；把同样的 5 条压缩成 2 条放在 system 末尾、并在 user 前再重复一次关键约束，遵守率约 95%。差别不在召回准不准，而在**位置是否被稀释**（第 016 讲）。",
+            "所以精确召回的目标是「少而靠前」：按当前任务类型过滤 namespace、按相关度取前 2–3 条、总长度控制在几百 Token 内、放在 system 末尾或紧邻 user 之前。把 20 条相关记忆一起塞进上下文，Recall 很高但遵守率反而下降。"
+          ],
+          "code": {
+            "title": "按命名空间硬过滤后再排序注入",
+            "lang": "js",
+            "body": "const hits = await store.query({\n  namespace: `user:${userId}:${task.domain}:*`,   // 先限定域\n  minConfidence: 0.8, includeExpired: false, limit: 3\n})\nconst block = hits.map(h => `- ${h.key}: ${h.value}`).join('\\n')\nmessages.splice(1, 0, { role: 'system', content: `已确认的用户信息：\\n${block}` })",
+            "note": "插在 system 之后、user 之前；结尾再放一次硬约束，避免长上下文稀释。"
+          }
+        },
+        {
+          "title": "召回命中率要单独量",
+          "paras": [
+            "准备 30 条任务，标注「本任务真正需要哪几条记忆」，统计注入集合的命中率与冗余率。冗余率高说明 namespace 过滤太宽；命中率低说明相关度算法或 key 命名有问题。别用「答案质量」这一个总分代替——它会被模型本身的能力强行掩盖掉记忆层的缺陷。",
+            "第 040 讲把检索与生成分开量化，记忆层同理：召回好不好看命中率，注入好不好看约束遵守率，写入好不好看污染率。三个指标分别对应三个可独立修复的组件。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 56,
+      "chapters": [
+        {
+          "title": "从一次性前缀到按需检索循环",
+          "paras": [
+            "传统 RAG 在任务开始前检索一次、把结果固定拼进上下文；Agentic RAG（由 Agent 决策的按需检索）把「检索」变成一个可调用的工具，模型可以在第 3 步发现证据不足时再查一次、换个问法查、或对冲突来源补查。examples/atlas/tools.mjs 里注册的 retrieve 工具就是它的入口。",
+            "具体轨迹：用户问「为什么这笔报销被拒」——第 1 步 retrieve('报销被拒原因') 召回政策条款；第 2 步发现条款里提到「需附审批记录」，模型主动 retrieve('9527 审批记录')；第 3 步证据齐了才生成答案并附引用。三次检索由模型基于观测决定，而不是预先写死。"
+          ],
+          "code": {
+            "title": "把检索注册成可循环调用的工具",
+            "lang": "js",
+            "body": "register('retrieve', {\n  schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },\n  run: async (a) => ({ query: a.query })\n})\n// Runtime 循环里：证据不足 → 再提一次 retrieve → 回注 → 再判断",
+            "note": "第 038 讲的 Query Rewrite、第 039 讲的拒答，都可以在这个循环里按需触发。"
+          }
+        },
+        {
+          "title": "按需检索的三个新风险",
+          "paras": [
+            "一是无止境补查：模型每轮都觉得「还差一点」，需要给检索工具单独配额（例如最多 3 次）并计入第 045 讲的预算。二是证据判断：多轮召回的结果可能互相矛盾，要在收束前做一次来源一致性校验（第 046 讲）。三是成本：每多一轮检索就多一次模型调用 + 一轮上下文重发，第 102 讲的账单里要能按「检索次数」拆出来。",
+            "把这三个风险和收益一起量：在评测集上比较「固定一次检索」与「最多三次按需检索」的答案覆盖率、平均检索次数、单次成本。多数业务里收益出现在长尾复杂问题上，因此同样建议挂触发条件——首轮召回分数足够高时不进入补查循环。"
+          ]
+        }
+      ]
+    }
+  ]
+}

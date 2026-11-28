@@ -1,0 +1,205 @@
+{
+  "stage": "L10",
+  "items": [
+    {
+      "no": 81,
+      "chapters": [
+        {
+          "title": "四种拓扑各自的瓶颈在哪",
+          "paras": [
+            "Router（一个入口按类型分发）：跳数固定、最易审计，瓶颈是路由规则需要人维护，遇到跨类型任务会误分。Supervisor（一个主管拆任务并汇总）：结构清晰、返工好管，瓶颈是主管成为单点，任务多了它的上下文先爆。流水线（A→B→C 固定顺序）：可预测、易做局部重做，瓶颈是任一环变慢整条线等待。对等协商（多个 Agent 自由讨论）：灵活但跳数与成本不可控，且难以复现。",
+            "选型看三件事：任务能否预先分类、是否需要审计到每一步、以及失败能否局部化。任务越需要审计，就越应该选跳数固定、产物显式的结构。一个具体数字：同一份 20 题回放集，Router 结构平均 3 跳、可 100% 复现；对等协商平均 11 跳，其中 2 题在不同次运行给出了不同结论。"
+          ],
+          "code": {
+            "title": "把跳数上限写进拓扑配置",
+            "lang": "js",
+            "body": "const topology = {\n  mode: 'supervisor', maxHops: 6, maxDelegations: 4,\n  requireArtifactContract: true, onOverflow: 'escalate'\n}\nif (trace.hops > topology.maxHops)\n  return { stopped: 'HOP_LIMIT', partialArtifacts: collectApproved() }",
+            "note": "第 045 讲的预算在多 Agent 层要按「跳数 + 委派数」两个维度计，不能只管单个 Agent 的步数。"
+          }
+        },
+        {
+          "title": "从单 Agent 到多 Agent，成本不是线性增长",
+          "paras": [
+            "一个 Agent 6 步，每步重发一次上下文；三个 Agent 各 4 步且互相传递产物，总模型调用变成 12 次，加上委派消息与汇总消息，输入 Token 往往接近单 Agent 的 2.5–3 倍。所以「拆成多个专家」不天然更快或更省，收益必须来自并行、独立视角或权限隔离中的至少一项。",
+            "判断问句：这些子任务能否并行且不共享大部分上下文？若都要读同一份 20 页文档，拆成三个 Agent 只是把同一份内容付三次钱。第 102 讲的成本账单要能按 agent_id 拆分，才能发现这类结构性浪费。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 82,
+      "chapters": [
+        {
+          "title": "委派契约里必须有「不做什么」",
+          "paras": [
+            "一条可执行的委派至少六项：goal（一句话目标）、inputs（允许的产物引用）、allowed_tools、output_schema、done_when（可判定的完成判据）、forbidden（禁止动作与禁止访问的数据）。只写 goal 的委派，等于让子 Agent 自由发挥——它会自己去查别的资料、用未授权工具、返回一段散文而不是结构化产物。",
+            "委派方只持有任务状态与版本号，不碰子产物内容；每轮返工的 issues 和版本变化都作为独立事件落进 Trace。若主 Agent 顺手把子 Agent 的输出「润色」一遍，产物的 produced_by 就失真了，第 069 讲的 input_refs 与第 093 讲的数字追溯也跟着失效。"
+          ],
+          "code": {
+            "title": "一份带禁止项的委派契约",
+            "lang": "json",
+            "body": "{ \"delegation_id\": \"d-3\", \"assignee\": \"analyst\",\n  \"goal\": \"核对 2026Q4 销售同比并给出异动归因\",\n  \"inputs\": [\"workspace://r-7/sales@v2.csv\", \"dataset://baseline@2025Q4\"],\n  \"allowed_tools\": [\"aggregate\", \"chart\"],\n  \"output_schema\": \"analysis/v1\", \"done_when\": \"三项归因各带一次可复现计算\",\n  \"forbidden\": [\"refund\", \"读其他租户数据\", \"写长期记忆\"] }",
+            "note": "forbidden 要在子 Agent 的 toolsList 与 execute 两层同时生效，见第 030 讲。"
+          }
+        },
+        {
+          "title": "产物契约让子 Agent 无法含糊交差",
+          "paras": [
+            "output_schema 要具体到字段与类型：{ findings:[{claim, evidence_ref, computed_value}], confidence, missing[] }。收件时先做 schema 校验，不合格直接返回 STRUCTURED_ERROR 并附上是哪个字段不合规，而不是把一段自由文本交给主 Agent 去「理解」。",
+            "一个真实故障：子 Agent 返回了「同比大概增长了两成」，主 Agent 把它当成 20% 继续写进报告，最后数字对不上。加上 computed_value 为必填 number 之后，这类含糊输出在收件时就被拒了。第 012 讲的 schema 校验在这里从模型输出扩展到了 Agent 间通信。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 83,
+      "chapters": [
+        {
+          "title": "返工循环要有驳回理由和次数上限",
+          "paras": [
+            "Reviewer 不该只说「不合格」。驳回必须带结构化 issues：[{ field:'evidence_ref', reason:'引用指向不存在的 chunk', severity:'blocking' }]，子 Agent 才能定向修改。同时要有 maxRework（例如 2 次）与 onOverflow（转人工），否则两个 Agent 会围绕同一处分歧无限往返。",
+            "Reviewer 只回 issues 与版本号，执行方据此定向修改；每轮生成新版本，旧版保留供差异比对。第 044 讲的 Plan State、第 069 讲的产物契约，在这里变成「返工状态机」：pending → submitted → rejected(v) → resubmitted(v+1) → approved。"
+          ],
+          "code": {
+            "title": "带次数上限的返工状态机",
+            "lang": "js",
+            "body": "function review(artifact, issues, attempt) {\n  if (!issues.some(i => i.severity === 'blocking')) return { status: 'approved' }\n  if (attempt >= 2) return { status: 'escalate', reason: 'REWORK_LIMIT', issues }\n  return { status: 'rework', issues, nextVersion: artifact.version + 1 }\n}",
+            "note": "把 attempt 写进 Trace：线上怀疑「两个 Agent 在互相踢皮球」时，一眼能看出跑了几轮。"
+          }
+        },
+        {
+          "title": "Reviewer 自己也会被绕过",
+          "paras": [
+            "常见绕过：子 Agent 在产物里写「已通过复核」之类的自述，主 Agent 若把这段文本当成状态就会跳过 Reviewer。状态只能来自状态机，不能来自产物内容——这和第 044 讲「模型自评不能作为终止依据」是同一条规则。",
+            "另一个风险是 Reviewer 与执行者用同一个模型、同一份上下文，容易犯同样的错。实务上让 Reviewer 只看产物与规则、不看执行过程的解释，反而更独立；第 098 讲校准 LLM-as-a-Judge 时也会用到这个「隔离上下文」的技巧。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 84,
+      "chapters": [
+        {
+          "title": "共享状态与消息总线各管什么",
+          "paras": [
+            "共享状态放「大家都必须看到的事实」：任务状态、产物版本、审批结论、预算余额；消息总线放「发生了什么」：STATE_DELTA、TOOL_CALL_START/END、ARTIFACT_PUBLISHED、RUN_FINISHED。把状态塞进消息（反之亦然）会导致两种典型故障：新加入的 Agent 无法从消息流重建当前状态，或者状态改了却没有事件通知前端。",
+            "examples/atlas/events.mjs 的 createTaskBus(runId) 里 `let state = 'submitted'` 与 `events[]` 是分开的两个字段，transition() 同时改状态并 emit STATE_DELTA，正是这个分离。summary() 返回 { state, eventCount, types }，可以断言「最后一个 STATE_DELTA.to 与 state 相等」。"
+          ],
+          "code": {
+            "title": "状态与事件同一次更新",
+            "lang": "js",
+            "body": "transition(next, payload = {}) {\n  if (!STATES.includes(next)) throw new Error(`UNKNOWN_STATE ${next}`)\n  const prev = state\n  state = next\n  emit('STATE_DELTA', { from: prev, to: next, ...payload })\n  return this\n}",
+            "note": "返回 this 支持链式调用；第 087 讲曾因漏掉 return 导致断线重放断言失败。"
+          }
+        },
+        {
+          "title": "并发写冲突用版本，不用「最后写的赢」",
+          "paras": [
+            "两个 Agent 同时更新同一份产物时，乐观锁的做法是：提交时带上读到的 version，服务端只在 version 匹配时写入并 +1，否则返回 VERSION_CONFLICT 让发起方合并后重试。Reducers（合并规则）要按字段声明：列表类追加、状态类取最新、数值类由权威来源计算而不是相加。",
+            "一个具体事故：两个 Agent 各写了一条「已发送通知」，列表追加 reducer 正确；但任务状态一个写 completed 一个写 failed，取最新导致最终状态是 failed 而通知已发出。修法是把终态收敛交给 Supervisor 单点决策，其余 Agent 只能提出建议而不能直接写终态。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 85,
+      "chapters": [
+        {
+          "title": "按协作范式选框架，而不是比功能表",
+          "paras": [
+            "AutoGen 一类偏「对话式协商」：Agent 通过消息互相讨论，适合探索性任务，代价是跳数与成本难控。CrewAI 一类偏「角色与任务编排」：先定义角色、再分配任务，适合流程相对明确的团队式作业。MetaGPT 一类偏「SOP 与产物流水线」：把标准作业流程固化成产物交接，适合交付物格式固定的场景。",
+            "同一任务「写一份季度分析」在三种范式下的形状完全不同：协商式会产生多轮互相质疑；角色式会分成研究员 / 写手 / 审校三条任务；SOP 式会依次产出 brief → outline → draft → review 四个带 schema 的产物。选哪种，取决于你要的是**探索质量**还是**交付确定性**。"
+          ]
+        },
+        {
+          "title": "选型前先做一张能力对照表",
+          "paras": [
+            "列五项：能否限制跳数、能否持久化中间状态、产物是否有显式 schema、失败能否局部重做、Trace 能否按 agent_id 拆分。前三项决定可审计性，后两项决定可运维性。用同一份 20 题回放集分别跑一遍，记录平均跳数、P95、Token、以及「同一输入两次运行结果是否一致」。",
+            "别忽略第 064 讲那个问题：换框架时，幂等、预算、Trace、评测、完成判据这六件业务资产是否还在自己手里。多 Agent 框架越往上接管，越容易把这六件一起吞进去，等要接第 103 讲的灰度与 SLO 时才发现拿不到底层数据。"
+          ],
+          "code": {
+            "title": "统一评测口径的对照脚本",
+            "lang": "js",
+            "body": "for (const impl of [autoGenRunner, crewRunner, sopRunner]) {\n  const r = await runEvalSuite(impl, FIXTURES_20)\n  console.log({ impl: impl.name, hops: r.avgHops, p95: r.p95Ms,\n    tokens: r.totalTokens, deterministic: r.sameOnRerun,\n    gate: gate(r.results, baseline) })\n}",
+            "note": "deterministic 为 false 时，第 099 讲的回归门禁就失去意义——这是硬淘汰项。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 86,
+      "chapters": [
+        {
+          "title": "A2A（Agent 间协议）与 MCP 的分工",
+          "paras": [
+            "一句话分界：MCP 让 Agent 用**工具与数据**，A2A 让 Agent 委托**任务**给另一个 Agent。前者的交互单位是 tools/call，秒级、无状态、结果确定；后者的交互单位是一个有生命周期的 Task，可能跑几分钟到几天，中间会经历 submitted → working → input-required → completed 等状态。",
+            "所以不要试图用 MCP 表达「帮我写一份报告、写完发我」——工具调用没有任务状态、没有工件版本、也没有进度事件。反过来，用 A2A 去查一个订单号，等于为一次毫秒级查询建一套任务状态机，纯属负担。判断问句：**对方需要持续工作并汇报进度吗？**"
+          ],
+          "code": {
+            "title": "Agent Card 的最小字段",
+            "lang": "json",
+            "body": "{ \"name\": \"report-agent\", \"version\": \"2.0\",\n  \"url\": \"https://agent.example.com/a2a\",\n  \"capabilities\": { \"streaming\": true, \"pushNotifications\": false },\n  \"skills\": [{ \"id\": \"quarterly-report\",\n    \"inputModes\": [\"application/json\"], \"outputModes\": [\"application/pdf\"] }],\n  \"auth\": { \"schemes\": [\"bearer\"] }, \"security\": { \"scopes\": [\"report:write\"] } }",
+            "note": "Agent Card 是「对方能做什么、怎么连、要什么权限」的可发现声明，不是提示词。"
+          }
+        },
+        {
+          "title": "Task、Message、Artifact 三者的边界",
+          "paras": [
+            "Task 是状态机载体，带 id 与 status；Message 是双方交换的通信内容（角色 user/agent）；Artifact 是任务产出的具名结果，带 name、parts、版本。把最终报告塞进 Message 的文本里，就丢了版本、丢了可寻址的工件、也没法做第 069 讲的局部重做。",
+            "状态机在 examples/atlas/events.mjs 里是六个枚举：submitted / working / input-required / completed / failed / canceled。跨组织调用时 input-required 尤其重要：对方可能要等它自己的人工审批，调用方必须能把这个状态透传给自己的用户，而不是一直显示「处理中」。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 87,
+      "chapters": [
+        {
+          "title": "一对 A2A 端点的最小交互",
+          "paras": [
+            "Client 先取 Agent Card 确认能力与鉴权方式，再发 tasks/send 带 message 与 taskId；Server 立即回 submitted，随后异步推进并推送 STATE_DELTA；若需要补充材料，把状态置为 input-required 并在 Message 里说明缺什么；完成后产出 Artifact 并置 completed。Client 侧始终以 taskId 轮询或订阅事件，不假设一次请求就能拿到结果。",
+            "鉴权与失败是两个重点：Bearer Token 要按 Agent Card 声明的 scope 收窄，服务端每次请求都复验（第 030 讲同款）；超时不能盲目重发 tasks/send，要用同一个 taskId 先查状态——否则对方可能已经开工，重复提交会生成两份任务、两份账单。"
+          ],
+          "code": {
+            "title": "重连后按 taskId 查状态，而不是重发任务",
+            "lang": "js",
+            "body": "const prev = await client.getTask(taskId)\nif (prev.status === 'completed') return prev.artifacts\nif (prev.status === 'working') return await client.subscribe(taskId, { from: cursor })\nif (prev.status === 'input-required') return await forwardToUser(prev.message)\nreturn await client.sendTask(taskId, message)",
+            "note": "与第 029 讲的 MCP 断线处理同构：先查状态，再决定是否重发写请求。"
+          }
+        },
+        {
+          "title": "远程执行失败时保留哪些证据",
+          "paras": [
+            "四元组：taskId、sessionId、event step 游标、以及每个 Artifact 的版本。缺 taskId，无法向对方追责或查询；缺游标，断线后无法 replay(from)；缺版本，对方重做一版后本地还在展示旧的。examples/atlas/events.mjs 的 replay(from) 与 summary() 就是为这三项服务的。",
+            "跨组织时还要约定「失败的语义」：failed 是终态且不可自动重启，canceled 是调用方主动取消，input-required 是等待而非失败。把三者混成一个 `error`，前端会反复重试一个已经被对方判定失败的任务。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 88,
+      "chapters": [
+        {
+          "title": "AG-UI 事件流让前端可消费",
+          "paras": [
+            "前端需要的不是模型原始 token，而是结构化事件：RUN_STARTED、STATE_DELTA、TOOL_CALL_START/END、TEXT_MESSAGE_CONTENT、ARTIFACT_PUBLISHED、RUN_FINISHED，每条带 run_id、step（全局递增）、timestamp。events.mjs 的 emit() 正是 `{ type, run_id, step: seq++, timestamp: seq, ...data }` 这个形状。",
+            "顺序比内容更敏感：TOOL_CALL_START 与 TOOL_CALL_END 必须按 toolCallId 配对，STATE_DELTA 的 from 必须等于上一条的 to。前端据此渲染进度与待办；若事件乱序，用户会看到「已完成」之后又冒出一条工具调用。第 071 讲的断线补偿、第 084 讲的状态一致性，都要靠这组不变量。"
+          ],
+          "code": {
+            "title": "重放断言：状态与最后一条事件一致",
+            "lang": "js",
+            "body": "const bus = createTaskBus('r-7')\nbus.submit({ task: 'report' }).transition('working')\n  .toolStart('aggregate', 'c1').toolEnd('aggregate', 'c1', true)\n  .finish('completed')\nconst last = bus.replay(0).filter(e => e.type === 'STATE_DELTA').at(-1)\nconsole.assert(last.to === bus.state, '状态与事件不一致')\nconsole.assert(bus.summary().state === 'completed')",
+            "note": "examples/atlas/run.mjs 的「任务状态机与断线重放」断言覆盖这条性质。"
+          }
+        },
+        {
+          "title": "跨组织信任边界的四条硬规则",
+          "paras": [
+            "一是身份：对方 Agent 的声明不能当身份用，必须走独立鉴权与 scope 校验。二是数据：出网前做字段级允许清单，工具结果与 Trace 常比最终答案包含更多信息。三是指令：来自外部 Agent 的消息一律作为不可信数据（第 014 讲），不得进入 system 层。四是审计：跨组织调用要记录双方 taskId、版本、审批人，且留存策略符合各自合规要求。",
+            "把这四条写成红队样本：伪造 Agent Card、在 Message 里夹带指令、诱导回传内部 Trace、用过期 Token 复用旧任务。第 100 讲的红队集、第 101 讲的权限矩阵，到这里扩展到了组织边界；第 103 讲的多租户与 SLO 则负责让这些规则在半年后仍然生效。"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+// 第 074 讲 · Skills 结构：SKILL.md、渐进披露与加载
+// 讲内代码片段：为配合正文逐行讲解做了精简，不能单独运行。
+//   它依赖 llm / tools / config / trace 等模块；完整可运行工程见 examples/starter/
+//   零密钥起步：node examples/starter/run.mjs --stub
+// 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
+
+---
+name: incident-postmortem
+description: 当用户要求复盘线上故障、写事故报告时使用；不用于实时监控。
+---
+
+# 事故复盘
+
+## 适用
+有明确时间范围、告警记录与变更记录。
+
+## 流程
+1. 收集时间线与变更；2. 标注证据来源；3. 归因到具体组件；4. 给出可验证的改进项。
+
+## 质量检查
+- 每个结论都有 Trace 或日志引用
+- 区分「事实」与「推测」
+- 不把无证据的猜测写成根因
+
+## 失败处理
+证据不足时输出待补材料清单，不生成完整报告。

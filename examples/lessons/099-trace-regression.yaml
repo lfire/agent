@@ -1,0 +1,16 @@
+// 第 099 讲 · Trace、失败归因与回归门禁
+// 讲内代码片段：为配合正文逐行讲解做了精简，不能单独运行。
+//   它依赖 llm / tools / config / trace 等模块；完整可运行工程见 examples/starter/
+//   零密钥起步：node examples/starter/run.mjs --stub
+// 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
+
+name: agent-eval
+on: [pull_request]
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+      - run: npm run eval -- --dataset=core-120 --baseline=main
+      - run: npm run gate -- --min-score=75 --no-regression --security=zero-tolerance

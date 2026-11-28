@@ -1,0 +1,81 @@
+[
+  {"cat":"研发效能","name":"代码审查助手","desc":"diff 分块 + 规则与模型双通道评审，输出可定位的问题清单","level":2,"prereq":"L2 工具","lesson":24},
+  {"cat":"研发效能","name":"自动化测试生成","desc":"从函数签名与分支生成用例骨架，失败用例自动回补","level":3,"prereq":"L2 工具","lesson":24},
+  {"cat":"研发效能","name":"缺陷定位与修复","desc":"日志 + 堆栈 + 代码检索，按证据链收敛到最小改动","level":4,"prereq":"L5 运行时","lesson":47},
+  {"cat":"研发效能","name":"遗留系统重构与迁移","desc":"多角色分工：静态分析、迁移方案、回归验证与返工闭环","level":5,"prereq":"L10 协作","lesson":85},
+
+  {"cat":"运维与 SRE","name":"日志异常巡检","desc":"结构化日志采样、模式聚类与可疑时间段标注","level":1,"prereq":"L2 工具","lesson":24},
+  {"cat":"运维与 SRE","name":"告警降噪与根因定位","desc":"告警聚合、拓扑关联与执行轨迹驱动的归因","level":3,"prereq":"L5 运行时","lesson":42},
+  {"cat":"运维与 SRE","name":"值班问答助手","desc":"Runbook 检索 + 引用溯源 + 资料不足拒答","level":3,"prereq":"L4 知识","lesson":40},
+  {"cat":"运维与 SRE","name":"变更风险评估","desc":"变更单、依赖图与历史故障的交叉校验，给出灰度建议","level":4,"prereq":"L12 生产化","lesson":103},
+
+  {"cat":"数据与分析","name":"报表问答","desc":"把自然语言问题映射到指标口径，先校验口径再计算","level":2,"prereq":"L11 多模态","lesson":91},
+  {"cat":"数据与分析","name":"Text-to-SQL 只读查询","desc":"Schema 白名单 + SQL 静态检查 + 结果行数上限","level":3,"prereq":"L11 多模态","lesson":91},
+  {"cat":"数据与分析","name":"指标归因分析","desc":"多维拆解、贡献度排序与反例检查，避免虚构因果","level":4,"prereq":"L11 多模态","lesson":93},
+  {"cat":"数据与分析","name":"经营分析报告生成","desc":"多轮补查、图表与依据绑定，每个数字可回溯到查询","level":5,"prereq":"L11 多模态","lesson":96},
+
+  {"cat":"客服与售后","name":"意图分诊","desc":"路由到政策、订单、物流、退款等专家分支","level":2,"prereq":"L4 知识","lesson":39},
+  {"cat":"客服与售后","name":"政策问答与引用","desc":"混合检索 + Rerank + 逐条来源引用，无依据即拒答","level":3,"prereq":"L4 知识","lesson":39},
+  {"cat":"客服与售后","name":"订单与物流查询","desc":"MCP 工具只读封装，按用户身份做数据隔离","level":3,"prereq":"L3 协议","lesson":31},
+  {"cat":"客服与售后","name":"退换货审批闭环","desc":"敏感动作进入人工审核，中断后持久化恢复","level":4,"prereq":"L8 工作流","lesson":68},
+
+  {"cat":"销售与 CRM","name":"线索智能评分","desc":"规则分 + 行为信号 + 模型解释，输出可审计评分卡","level":2,"prereq":"L11 多模态","lesson":90},
+  {"cat":"销售与 CRM","name":"跟进建议生成","desc":"基于长期记忆里的客户画像生成下一步动作","level":3,"prereq":"L6 记忆","lesson":52},
+  {"cat":"销售与 CRM","name":"会议纪要与待办","desc":"ASR 转写、决议抽取、责任人与截止时间结构化","level":3,"prereq":"L11 多模态","lesson":94},
+  {"cat":"销售与 CRM","name":"合同风险初筛","desc":"条款检索 + 风险分类 + 人工复核清单，保留全部引用","level":4,"prereq":"L12 生产化","lesson":101},
+
+  {"cat":"财务与法务","name":"智能记账助手","desc":"MCP Tools + Resources 暴露 Schema，Sampling 判科目","level":2,"prereq":"L3 协议","lesson":31},
+  {"cat":"财务与法务","name":"报销单据核验","desc":"图片理解提取字段，与规则引擎交叉校验","level":3,"prereq":"L11 多模态","lesson":89},
+  {"cat":"财务与法务","name":"对账与异常检测","desc":"结构化数据必须真实计算，模型只负责解释差异","level":4,"prereq":"L11 多模态","lesson":93},
+  {"cat":"财务与法务","name":"合同条款审查","desc":"权限隔离的多轮检索、证据冲突处理与合规留痕","level":5,"prereq":"L12 生产化","lesson":101},
+
+  {"cat":"人力与招聘","name":"简历解析与筛选","desc":"PDF 解析 + 字段结构化 + JD 规则匹配，避免主观描述","level":2,"prereq":"L11 多模态","lesson":90},
+  {"cat":"人力与招聘","name":"JD 匹配打分","desc":"评分器与 LLM-as-a-Judge 对齐，输出可解释差异","level":3,"prereq":"L12 生产化","lesson":98},
+  {"cat":"人力与招聘","name":"AI 面试教练","desc":"跨会话保存薄弱点，按记忆召回生成复测题","level":3,"prereq":"L6 记忆","lesson":56},
+  {"cat":"人力与招聘","name":"入职知识助手","desc":"权限隔离的企业知识库，按部门过滤可召回文档","level":4,"prereq":"L4 知识","lesson":40},
+
+  {"cat":"内容生产","name":"热点选题打分","desc":"多源聚合、去重与选题打分，输出可追溯素材卡","level":1,"prereq":"L11 多模态","lesson":90},
+  {"cat":"内容生产","name":"多平台文案改写","desc":"同一素材按平台调性生成多版本，参数化提示词模板","level":2,"prereq":"L1 模型","lesson":14},
+  {"cat":"内容生产","name":"短剧脚本与分镜","desc":"多角色委派：编剧、分镜、资产生成与一致性 Reviewer","level":4,"prereq":"L10 协作","lesson":82},
+  {"cat":"内容生产","name":"文稿转视频流水线","desc":"样板先行、章节并行、口播合成与录屏导出，支持局部重做","level":5,"prereq":"L8 工作流","lesson":72},
+
+  {"cat":"知识与办公","name":"企业知识库问答","desc":"文档增量更新、版本化 Chunk ID 与混合检索","level":2,"prereq":"L4 知识","lesson":40},
+  {"cat":"知识与办公","name":"会议录音转待办","desc":"Whisper 转写、任务抽取、状态机与邮件推送","level":3,"prereq":"L11 多模态","lesson":94},
+  {"cat":"知识与办公","name":"日报周报生成","desc":"结构化输入 + 模板化输出 + 人工确认后发布","level":2,"prereq":"L1 模型","lesson":14},
+  {"cat":"知识与办公","name":"演示文稿自动生成","desc":"大纲审核、逐页生成、失败续做与版本控制","level":4,"prereq":"L8 工作流","lesson":72},
+
+  {"cat":"电商与供应链","name":"评论情感与卖点提炼","desc":"批量评论聚类，引用原始评论作为每条结论依据","level":2,"prereq":"L11 多模态","lesson":93},
+  {"cat":"电商与供应链","name":"库存预警与补货建议","desc":"只读查询 + 阈值规则 + 建议动作人工确认","level":3,"prereq":"L3 协议","lesson":31},
+  {"cat":"电商与供应链","name":"动态定价辅助","desc":"成本/竞品/库存多源证据，输出建议与不下单的边界","level":4,"prereq":"L12 生产化","lesson":102},
+  {"cat":"电商与供应链","name":"交易反欺诈","desc":"红队视角的特征注入检测与越权请求拦截","level":5,"prereq":"L12 生产化","lesson":100},
+
+  {"cat":"教育与培训","name":"习题讲解助手","desc":"先给提示再给解析，用 Predict 组件驱动主动回忆","level":1,"prereq":"L1 模型","lesson":14},
+  {"cat":"教育与培训","name":"个性化学习路径","desc":"长期记忆保存掌握度，按薄弱点调整下一讲","level":3,"prereq":"L6 记忆","lesson":56},
+  {"cat":"教育与培训","name":"作业批改与反馈","desc":"规则评分 + 模型点评 + 评分一致性回归","level":3,"prereq":"L12 生产化","lesson":98},
+  {"cat":"教育与培训","name":"题库自动生成","desc":"产物契约约束难度分布，Reviewer 校验后入库","level":4,"prereq":"L8 工作流","lesson":72},
+
+  {"cat":"医疗与健康","name":"医学文献检索","desc":"证据分级与来源引用，明确「不替代诊断」边界","level":2,"prereq":"L4 知识","lesson":40},
+  {"cat":"医疗与健康","name":"病历结构化","desc":"版面理解 + 字段抽取 + 敏感信息脱敏","level":3,"prereq":"L11 多模态","lesson":89},
+  {"cat":"医疗与健康","name":"分诊问答（合规边界）","desc":"限定问题范围、拒答越界请求、全程审计留痕","level":4,"prereq":"L12 生产化","lesson":101},
+  {"cat":"医疗与健康","name":"随访提醒编排","desc":"定时长任务、心跳与失败续做，人工可随时接管","level":3,"prereq":"L8 工作流","lesson":71},
+
+  {"cat":"安全与风控","name":"钓鱼邮件识别","desc":"把不可信文本当数据而非指令，测提示注入面","level":1,"prereq":"L12 生产化","lesson":100},
+  {"cat":"安全与风控","name":"依赖漏洞审计","desc":"工具白名单 + SBOM 解析 + 只读执行沙箱","level":2,"prereq":"L12 生产化","lesson":100},
+  {"cat":"安全与风控","name":"提示注入红队靶场","desc":"构造攻击样本，量化围栏前后的越权成功率","level":4,"prereq":"L12 生产化","lesson":100},
+  {"cat":"安全与风控","name":"越权与数据外泄测试","desc":"多租户隔离、记忆污染与工具参数越界的回归测试","level":5,"prereq":"L12 生产化","lesson":100},
+
+  {"cat":"浏览器与自动化","name":"网页信息抽取","desc":"DOM 瘦身、去噪与结构化字段抽取","level":2,"prereq":"L11 多模态","lesson":95},
+  {"cat":"浏览器与自动化","name":"表单自动填报","desc":"受控浏览器工具 + 每步截图证据 + 提交前确认","level":3,"prereq":"L11 多模态","lesson":95},
+  {"cat":"浏览器与自动化","name":"E2E 用例生成","desc":"从用户故事生成可回放脚本，失败自动归因","level":3,"prereq":"L2 工具","lesson":24},
+  {"cat":"浏览器与自动化","name":"竞品监控日报","desc":"定时采集、差异比对、摘要生成与多渠道分发","level":4,"prereq":"L8 工作流","lesson":71},
+
+  {"cat":"设备与物联网","name":"设备告警归集","desc":"时序数据采样、事件聚类与执行轨迹关联","level":2,"prereq":"L5 运行时","lesson":42},
+  {"cat":"设备与物联网","name":"巡检工单生成","desc":"结构化字段映射，幂等写入与重复告警去重","level":3,"prereq":"L3 协议","lesson":31},
+  {"cat":"设备与物联网","name":"边缘日志摘要","desc":"上下文预算受限下的裁剪与自动摘要","level":3,"prereq":"L6 记忆","lesson":51},
+  {"cat":"设备与物联网","name":"故障处置编排","desc":"多系统补偿、灰度执行与 SRE 可观测闭环","level":5,"prereq":"L12 生产化","lesson":103},
+
+  {"cat":"多智能体平台","name":"Agent 能力注册中心","desc":"MCP / Skills 统一注册、健康检查与降级","level":3,"prereq":"L3 协议","lesson":32},
+  {"cat":"多智能体平台","name":"A2A 跨组织任务","desc":"Agent Card 能力发现、任务状态与工件回传","level":4,"prereq":"L10 协作","lesson":87},
+  {"cat":"多智能体平台","name":"Supervisor 任务委派","desc":"产物契约 + Reviewer 返工，主 Agent 只管进度","level":4,"prereq":"L10 协作","lesson":81},
+  {"cat":"多智能体平台","name":"多租户 Agent 平台","desc":"权限隔离、配额限流、灰度发布与全链路 Trace","level":5,"prereq":"L12 生产化","lesson":103}
+]

@@ -1,0 +1,204 @@
+{
+  "stage": "L8",
+  "items": [
+    {
+      "no": 65,
+      "chapters": [
+        {
+          "title": "一份 PPT 请求为什么不能当一次 HTTP 调用",
+          "paras": [
+            "生成一份 20 页季度汇报，实际耗时构成：拉数据 40s、生成大纲 15s、等人工审批 2 小时（可能跨天）、逐页生成 6 分钟、导出与复核 90s。任何一步都远超一次请求的合理超时，而且中间有一个**必须等人**的节点。把它写成一次同步调用，结果是超时重试把前 3 分钟的工作重复做了三遍，审批状态还丢了。",
+            "所以长任务的建模单位是「一个可暂停的业务对象」而不是「一次请求」：它有稳定 id、显式状态枚举、可查询的进度、可被中断与恢复的执行点、以及每次状态变更的事件。examples/atlas/workflow.mjs 的 createWorkflow(runId) 里 NODES=['intake','outline','approve','generate','export'] 就是最小版：五个节点、一个快照 Map、一个 interrupted 指针。"
+          ]
+        },
+        {
+          "title": "状态枚举定下来，图的结构基本就定了",
+          "paras": [
+            "events.mjs 里 STATES=['submitted','working','input-required','completed','failed','canceled']，六个值对应六类前端行为：排队中、执行中、需要你操作、完成、失败、已取消。漏掉 input-required，人工审批就只能做成「失败后重新发起」，用户看不到待办；漏掉 canceled，用户点取消后任务还在后台继续跑并扣费。",
+            "每个状态迁移都要 emit 一条 STATE_DELTA（带 from/to），并用递增 step 串起来。transition() 里 `if (!STATES.includes(next)) throw new Error('UNKNOWN_STATE')` 是硬约束：状态不能由模型或前端随意写值。第 071 讲的通知、第 088 讲的前端事件流，都靠这组枚举保持一致语义。"
+          ],
+          "code": {
+            "title": "一次任务的事件序列",
+            "lang": "text",
+            "body": "#0 TASK_SUBMITTED  task=季度汇报\n#1 STATE_DELTA     submitted -> working\n#2 TOOL_CALL_START fetch_sales\n#3 TOOL_CALL_END   fetch_sales ok\n#4 STATE_DELTA     working -> input-required  (等待大纲审批)\n#5 STATE_DELTA     input-required -> working  (审批通过，从 cursor 续做)\n#6 RUN_FINISHED    reason=completed",
+            "note": "断线后 replay(from=4) 就能补齐错过的事件，不必重放整个任务。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 66,
+      "chapters": [
+        {
+          "title": "DDD（领域建模）把状态拆成三层",
+          "paras": [
+            "Agent State：这一轮模型上下文，包含 messages、当前工具结果、步数预算——生命周期是「一次执行」，随时可重建。Workflow State：任务进度，包含节点游标、审批状态、版本号、重试次数——生命周期是「一个任务」，必须持久化。Domain State：业务事实，包含订单、金额、客户、产物文件——生命周期是「业务对象本身」，由业务系统持有，不能因为 Agent 重跑就被改写。",
+            "把业务规则塞进提示词的典型症状：提示词里写「超过 5000 元必须走审批」，模型某次没遵守就直接发布了。正确位置是 Domain State 上的规则 + Workflow State 上的节点：金额 > 5000 → 图必定走到 approve 节点，与模型怎么说无关。第 073 讲的 Harness，就是把这类「靠提示词」逐条搬成「靠结构」。"
+          ]
+        },
+        {
+          "title": "三层之间的接口只传 id，不传大对象",
+          "paras": [
+            "Agent State 需要产物时，传 artifact_path 而不是整份 20 页内容；Workflow State 需要业务数据时，传 order_id 让领域服务自己查，不要在快照里存一份金额副本。副本会带来两个问题：数据漂移（业务侧改了金额，快照里还是旧的）与权限穿透（能读快照的人顺带看到了不该看的字段）。",
+            "这条约束和第 077 讲 Workspace、第 049 讲四层状态是同一件事：让每层只持有**引用与状态**，事实留在各自的权威来源。检查一下 examples/atlas/workflow.mjs 的 snapshots——里面只有 done、cursor、version，没有任何业务数据，正是这个原则的极简示范。"
+          ],
+          "code": {
+            "title": "快照里只放状态，不放业务副本",
+            "lang": "js",
+            "body": "snapshots.set(runId, {\n  done: ['intake', 'outline'], cursor: 2, version: 3,\n  artifact_refs: ['workspace://r-7/outline@v3.md'],   // 引用，不是内容\n  approval: 'pending'\n})\n// 金额、客户名等由领域服务按 order_id 现查，不进快照",
+            "note": "artifact_refs 带版本，第 069 讲的局部重做才知道下游该用哪一版。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 67,
+      "chapters": [
+        {
+          "title": "副作用与状态必须同属一次提交",
+          "paras": [
+            "examples/atlas/workflow.mjs 里有一行关键注释：「副作用记录与状态同属一次提交；重复恢复不会重复执行」。代码里先算 key=`${runId}:${node}:${state.version}`，若 effects 里没有才记录，然后把 done 追加、cursor+1、写 snapshots——三步在同一段同步逻辑里完成。不能先执行副作用、再异步写状态，中间崩溃就会在恢复时重做一遍。",
+            "生产环境要把 effects 与 snapshots 放进同一个数据库事务，或用带唯一约束的副作用表；内存 Map 只是教学版。恢复时 `run(from = 0)` 从快照的 cursor 继续，而不是从 0 开始，所以第 0、1 步的产出不会重算。"
+          ],
+          "code": {
+            "title": "从 cursor 续做，而不是从头重跑",
+            "lang": "js",
+            "body": "async run(from = 0, approved = true) {\n  const state = snapshots.get(runId) || { done: [], cursor: from, version: 1 }\n  for (let i = state.cursor; i < NODES.length; i++) {\n    const node = NODES[i]\n    const key = `${runId}:${node}:${state.version}`\n    if (!effects.has(key)) effects.set(key, { node, at: Date.now() })\n    state.done.push(node); state.cursor = i + 1\n    snapshots.set(runId, { ...state })\n  }\n  return { status: 'completed', done: state.done }\n}",
+            "note": "把 state.cursor 打印出来，就能验证服务「重启」后确实接着第 3 步跑。"
+          }
+        },
+        {
+          "title": "断点恢复要验三件事",
+          "paras": [
+            "一是不重复副作用：恢复后 effects 的 key 数量不增加。二是状态连续：done 数组里节点顺序不重复、不缺项。三是配对完整：若断点落在带工具调用的那一轮，messages 里 assistant(tool_calls) 与对应 tool 消息都在（第 051 讲）。三条写成断言，比肉眼比对日志可靠。",
+            "还有一个并发陷阱：同一 runId 被两个 Worker 同时恢复，两边都从 cursor=2 开始，副作用各做一次。做法是给执行器加租约（lease）与版本号（乐观锁），提交快照时带上 version，落后版本直接拒绝。第 071 讲的队列与心跳、第 103 讲的多租户隔离，都建立在这层保护之上。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 68,
+      "chapters": [
+        {
+          "title": "一次中断与恢复的完整交互",
+          "paras": [
+            "调用 createWorkflow('r-7').run(0, false)：走到 approve 节点时，把 interrupted={ node:'approve', payload:{ outline:'待审大纲 v1' } } 存下，快照记 cursor=2，返回 { status:'interrupted', interrupt }。前端据此渲染待办卡片并展示大纲。几小时后用户点通过，调用 resume({ approved:true, comment:'可以' })，返回 { thread_id:'r-7', approved, comment, from:2 }，执行器再用 run(2, true) 续做。",
+            "「可驳回」同样重要：resume({ approved:false }) 后不能只是从 approve 往下走，而要按驳回理由回到 outline 重做（第 069 讲的局部重做）。「可恢复」还要求中断本身可查询：只存在进程内存里的 interrupted 指针，服务一重启待办就消失了——生产里必须持久化，并带过期时间与负责人。"
+          ],
+          "code": {
+            "title": "中断、恢复、驳回三条路径",
+            "lang": "js",
+            "body": "const wf = createWorkflow('r-7')\nconst r1 = await wf.run(0, false)   // -> interrupted at approve, cursor=2\nconst r2 = wf.resume({ approved: true, comment: '通过' })  // { from: 2 }\nawait wf.run(r2.from, true)         // 从 generate 继续，不重做 outline\n// 驳回：wf.resume({ approved: false }) + wf.redo('outline', '补充成本页')",
+            "note": "resume() 在没有中断时会抛 NOTHING_TO_RESUME——重复点击不会静默产生第二次提交。"
+          }
+        },
+        {
+          "title": "把人工节点接进前端的四项数据",
+          "paras": [
+            "前端需要：待办是什么（interrupt.payload）、当前进度（done / cursor）、可执行动作列表（通过 / 驳回 / 带意见重做）、以及超时策略（多久无人处理自动升级）。少第一项，审批人只能盲点；少第三项，驳回只能靠备注文字表达，系统不知道该回哪个节点。",
+            "事件侧用 STATE_DELTA 把 working → input-required 与 input-required → working 两次迁移都推给前端，并带 run_id 与 step；断线时 replay(from) 补齐。第 088 讲的 AG-UI 事件流、第 071 讲的通知，都是这套数据的传输层。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 69,
+      "chapters": [
+        {
+          "title": "改第 7 页，不要重新生成 20 页",
+          "paras": [
+            "examples/atlas/workflow.mjs 的 redo(slideId, instruction) 做了三件事：把 version 加 1、记下 redo:[slideId] 与 instruction、返回一个带新版本的 idempotencyKey=`${runId}:${slideId}:${version}`。于是下游只重做第 7 页，其他 19 页沿用原产物，既省 95% 的生成成本，也保住了已审批内容不被悄悄改动。",
+            "产物契约要写清：每个产物有 id、version、produced_by_node、input_refs（用了哪些上游产物版本）、schema。缺 input_refs，就无法判断「上游第 3 页改了之后，第 7 页要不要跟着重做」；缺 version，前端缓存会一直展示旧版。"
+          ],
+          "code": {
+            "title": "带版本的产物契约",
+            "lang": "json",
+            "body": "{ \"artifact_id\": \"slide-07\", \"version\": 4,\n  \"produced_by_node\": \"generate\",\n  \"input_refs\": [\"workspace://r-7/outline@v3.md\", \"dataset://sales@2026Q4\"],\n  \"status\": \"approved\", \"schema\": \"slide/v1\" }",
+            "note": "input_refs 让「哪些下游受影响」变成可计算的依赖查询，而不是靠人记。"
+          }
+        },
+        {
+          "title": "局部重做的边界判定",
+          "paras": [
+            "三类改动对应三种范围：只改文案 → 重做该页；改了大纲结构 → 重做受影响的页组（按 input_refs 反查）；改了数据源 → 所有引用该数据集的页与图表都要重算。把这三种写成 enumerated action，别让模型自由决定「要不要全量重来」。",
+            "一个真实故障：用户只要求把标题改两个字，系统却全量重新生成，原因是产物没有版本与依赖信息，代码无法判断影响范围，只好保守重来。第 093 讲「每个数字可追溯」也依赖 input_refs：图表里的数值必须能追到某次计算，而不是模型随手写的。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 70,
+      "chapters": [
+        {
+          "title": "Saga（补偿事务）在长任务里怎么落地",
+          "paras": [
+            "跨三个系统的任务：① 创建草稿（可删）② 发送通知（不可撤销）③ 扣减配额（可冲正）。第 3 步失败时，不能「回滚数据库事务」因为跨系统，只能按补偿动作逐个反向：删除草稿 → 冲正配额 → 发送更正通知。补偿是**新的业务动作**，不是撤销，因此同样要带幂等键、同样要记审计。",
+            "设计时要给每个正向动作预先写清补偿动作与补偿前提。② 的补偿是「发一封更正邮件」，前提是原邮件确实发出去了——所以第 ② 步必须先落一条不可变的状态记录，再执行发送，否则补偿时无法判断该不该发。这正是第 021 讲「重试 / 重复调用 / 补偿三者不同」在长任务尺度上的展开。"
+          ],
+          "code": {
+            "title": "正向动作与补偿动作成对定义",
+            "lang": "js",
+            "body": "const STEPS = [\n  { do: 'create_draft',  undo: 'delete_draft' },\n  { do: 'send_notice',   undo: 'send_correction', requiresReceipt: true },\n  { do: 'debit_quota',   undo: 'credit_quota' }\n]\nasync function compensate(fromIndex, ctx) {\n  for (let i = fromIndex; i >= 0; i--)\n    await runOnce(STEPS[i].undo, { ...ctx, idempotencyKey: `${ctx.runId}:undo:${i}` })\n}",            "note": "逆序补偿 + 每个 undo 自带幂等键；失败续做时可以安全重复调用 compensate。"
+          }
+        },
+        {
+          "title": "失败续做不等于从头重来",
+          "paras": [
+            "第 4 步失败后，正确动作是：保留 1–3 的已完成产物、记录 last_error 与 attempt、按第 047 讲的策略表决定重试或补偿、从 cursor=3 续做。把整个任务标记为失败并让用户重新提交，等于把幂等、补偿、快照这三套机制全废掉。",
+            "验证方式：人为让第 4 步抛错两次再放行，断言最终 effects 里第 1–3 步各只有一条记录、cursor 正确、补偿动作没有误触发。examples/atlas/run.mjs 的「任务状态机与断线重放」断言覆盖的正是这一组性质。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 71,
+      "chapters": [
+        {
+          "title": "队列、租约、心跳、超时各防哪类故障",
+          "paras": [
+            "队列防「瞬时高峰把 Worker 打垮」；租约防「一个任务被两个 Worker 同时执行」；心跳防「Worker 假死但任务永远占着不释放」；超时防「某个下游挂住导致任务永久卡在 working」。四者缺一，长任务都会以不同方式变成僵尸任务。",
+            "状态与事件要同时更新：Worker 领取时 emit STATE_DELTA(submitted→working) 并写租约过期时间；每 30s 续约并 emit 一次心跳；租约到期而其他 Worker 接手时，先按第 067 讲查 effects 再决定续做。第 103 讲的 SRE 部分会把这些机制映射到具体 SLO。"
+          ]
+        },
+        {
+          "title": "让用户始终知道进展",
+          "paras": [
+            "通知策略按状态枚举设计：submitted 显示排队位次；working 每完成一个节点推一次进度（不是每个 token 都推，否则用户被刷屏）；input-required 推待办并带超时提醒；failed 推失败原因与可执行的重试入口；completed 推产物链接。每条通知都带 run_id，点进去能看到完整事件流。",
+            "断线补偿用 events.mjs 的 replay(from)：前端记住最后收到的 step，重连后只拉增量，避免整条事件重放导致界面闪烁。`replay(from = 0) { return events.filter(e => e.step >= from) }` 这行代码就是全部实现，但要求 step 全局递增且持久存储，不能每次重连重置。"
+          ],
+          "code": {
+            "title": "按游标补事件，而不是全量重放",
+            "lang": "js",
+            "body": "const bus = createTaskBus('r-7')\nbus.submit({ task: '季度汇报' }).transition('working').toolStart('fetch_sales', 'c1')\nconst missed = bus.replay(3)   // 客户端只收 step >= 3 的增量\nbus.summary()                  // { state, eventCount, types } 用于核对状态与事件是否一致",
+            "note": "summary() 里的 state 与最后一条 STATE_DELTA.to 必须相等，这是第 088 讲的重放断言。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 72,
+      "chapters": [
+        {
+          "title": "把五个节点串成一条可交付流水线",
+          "paras": [
+            "intake：校验输入、生成 runId、写初始快照。outline：拉数据并生成大纲，产物写 Workspace 并登记 version。approve：中断等待人工，payload 带大纲链接。generate：按大纲逐页生成，每页产物带 input_refs。export：导出、跑数字可追溯校验、emit RUN_FINISHED。五步都能在 workflow.mjs 里找到对应位置。",
+            "贯穿检验的四条能力：可暂停（approve 中断）、可审核（payload 与审批记录）、可局部重做（redo + version）、可失败续做（cursor + effects）。把第 065–071 讲分别对应到其中一个，就能确认这一阶段不是七篇独立文章，而是同一条流水线的七个视角。"
+          ]
+        },
+        {
+          "title": "端到端验收的六条检查",
+          "paras": [
+            "① run(0,false) 返回 interrupted 且 cursor 停在 approve；② resume 后从 cursor 续做，前两步 effects 不增加；③ redo 只标记一页并让 version+1；④ 人为在第 4 步失败两次，续做后无重复副作用；⑤ replay(3) 只返回增量事件且最后一个 STATE_DELTA 与 summary().state 一致；⑥ 导出文件里每个数字都能追到一次计算（第 093 讲）。",
+            "六条都过，再把同样的输入喂给 examples/atlas/eval.mjs 的 gate() 做质量与成本门禁。到这里 Atlas 已经具备「能跑、能停、能改、能续、能审计」五个性质，第 104 讲的结课验收只是把 L9–L12 的能力再叠加上去。"
+          ],
+          "code": {
+            "title": "一条命令复跑本阶段断言",
+            "lang": "bash",
+            "body": "node examples/atlas/run.mjs\n# 与 L8 直接相关：任务状态机与断线重放 / 人工审批中断与恢复 / 局部重做版本 / 副作用幂等",
+            "note": "完整 14 条断言清单见 examples/atlas/README.md；全部无需密钥与网络。"
+          }
+        }
+      ]
+    }
+  ]
+}

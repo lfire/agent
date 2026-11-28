@@ -1,0 +1,205 @@
+{
+  "stage": "L7",
+  "items": [
+    {
+      "no": 57,
+      "chapters": [
+        {
+          "title": "按「接管范围」而不是功能清单选框架",
+          "paras": [
+            "把候选框架放在一条轴上：只管提示词与模型调用（最轻）、管组件编排（LCEL 一类）、管 Agent 循环与状态（create_agent 一类）、管显式状态图与持久化（LangGraph 一类）、一直管到部署与观测（平台型）。越往右接管越多，前期省事，后期想改一处默认行为就越难——这就是逃逸成本。",
+            "一个具体的选择过程：团队要做一个「查订单 + 拒答有据 + 人工审批」的客服 Agent。用最轻的方案，循环、预算、Trace、幂等全要自己写，约等于把 L2–L5 重做一遍；用平台型方案，人工审批节点的等待语义被平台的任务模型限定，业务要求「驳回后可局部重做」很难表达。最后选了中间档：框架提供 Agent 循环与状态，工作流层自己写——也就是第 066 讲的三层划分。"
+          ]
+        },
+        {
+          "title": "用框架之后，还剩什么必须自己写",
+          "paras": [
+            "无论选哪一档，六件事不会消失：工具的参数校验与权限（018 / 030 讲）、幂等键（021 讲）、步数与成本预算（045 讲）、Trace 与失败归因（042 / 099 讲）、评测集与回归门禁（097 / 099 讲）、以及业务完成判据（044 讲）。框架接管的是「怎么把组件连起来」，不是「什么算做对了」。",
+            "判断一个团队是否真的能换框架，看这六件事是不是写在自己的模块里。若它们散落在框架配置或提示词里，换框架就等于重写系统。第 064 讲「生态边界」讲的就是这个：先划清哪些能力属于业务资产，再决定框架用到哪里停。"
+          ],
+          "code": {
+            "title": "把框架当可替换的一层",
+            "lang": "js",
+            "body": "// 业务资产：与框架无关，永远自己持有\nconst policy = { tools: TOOLS, budget: { maxSteps: 8 }, verify, trace, evalSuite }\n// 框架适配：换框架只改这一层\nconst runner = createRunner(policy)   // create_agent / LangGraph / 自研 Runtime\nconst out = await runner.invoke({ messages, identity })",
+            "note": "examples/atlas/runtime.mjs 是「自研 Runtime」那一档的参考实现，用来对照框架接管了什么。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 58,
+      "chapters": [
+        {
+          "title": "Runnable 为什么能让组件任意组合",
+          "paras": [
+            "核心不是某个基类，而是一个**统一调用约定**：每个组件都实现 invoke(input, options) → output，并可选地提供 stream / batch / transform。只要遵守这个约定，提示词模板、模型、输出解析器、检索器、甚至一个普通函数都能串成同一条链，因为它们对上下游而言长得一样。",
+            "一个具体例子：promptTemplate.invoke({ question }) 返回 messages；model.invoke(messages) 返回 AIMessage；parser.invoke(AIMessage) 返回字符串。三者类型不同，但都满足 invoke 约定，因此可以被同一个 `|` 管道连接。第 059 讲的 LCEL 就是把这个约定变成可组合的语法。"
+          ],
+          "code": {
+            "title": "统一约定下的三个组件",
+            "lang": "js",
+            "body": "const prompt = { invoke: ({ question }) => [\n  { role: 'system', content: '只依据资料回答' },\n  { role: 'user', content: question } ] }\nconst model = { invoke: async (messages) => llm(messages) }\nconst parser = { invoke: (msg) => String(msg.content ?? '').trim() }\n// 三者都能被同一套 pipe / withFallback / batch 包装",
+            "note": "这里用最朴素的形状演示协议；真实框架里 Runnable 还带配置传播与流式事件。"
+          }
+        },
+        {
+          "title": "统一约定的代价在哪",
+          "paras": [
+            "把万物塞进 invoke(input) → output，会让「需要多个输入源」「需要中途暂停」「需要访问历史状态」的组件变得别扭。比如人工审批要等待几小时，就不是一次 invoke 能表达的；这也是第 065 讲要区分「一次请求」与「一个可暂停的业务对象」的原因。",
+            "另一个代价是错误被抽象掉：管道里某一环抛错，若框架统一包装成 ChainError 而没保留原始 error_code，第 047 讲的恢复策略表就无从按类型分支。选型时要专门验证：框架的错误对象里能否拿到自定义 code 与 retryable 字段。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 59,
+      "chapters": [
+        {
+          "title": "用管道拼一条带失败处理的链",
+          "paras": [
+            "LCEL 的写法形如 `const chain = prompt.pipe(model).withFallback(fallbackModel).pipe(parser)`，可读性来自「数据从左往右流」。三条实用能力都由同一套 Runnable 约定派生：并行分支（把一份输入同时送给两个组件再合并）、失败回退（withFallback）、批量（batch，让有限并发受控）。",
+            "但「可读」不等于「可靠」。管道把执行顺序写在表达式里，第 042 讲要求的逐步 Trace 就必须显式打开回调或自己加包装，否则出问题时只能看到整条链的最终结果。这一点在工程评审里要提前约定：每个组件在 invoke 前后 emit 一条带 step 与耗时的事件。"
+          ],
+          "code": {
+            "title": "管道 + 回退 + 显式埋点",
+            "lang": "js",
+            "body": "const traced = (name, runnable) => ({\n  async invoke(input, opts) {\n    const t = Date.now()\n    try { return await runnable.invoke(input, opts) }\n    finally { trace.emit({ step, type: 'component', name, ms: Date.now() - t }) }\n  }\n})\nconst chain = traced('prompt', prompt)\n  .pipe(traced('model', model).withFallback(fallbackModel))\n  .pipe(traced('parser', parser))",
+            "note": "finally 里埋点，失败也留痕；与第 031 讲的审计写法一致。"
+          }
+        },
+        {
+          "title": "管道什么时候不够用",
+          "paras": [
+            "三条信号：需要根据中间结果**循环**（第 041 讲的 ReAct）、需要分支后再汇合并保留状态（第 063 讲的状态图）、需要跨请求暂停与恢复（第 068 讲的人工审批）。出现任一条，就该从链升级到图或工作流，而不是往管道里塞越来越多的条件判断。",
+            "降级也要验证：换链之后下游解析器拿到的结构变了，整条链会在最不显眼的地方崩掉。用第 012 讲的 schema 校验 + 固定评测集跑一遍才能确认「回退」真的是回退而不是换了种输出格式。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 60,
+      "chapters": [
+        {
+          "title": "create_agent 从参数到可执行图做了什么",
+          "paras": [
+            "调用形如 `create_agent({ model, tools, systemPrompt, checkpointer, middleware })`，内部大致做四件事：把 systemPrompt 与工具声明规范化成一组节点配置、给每个工具生成对应的执行节点、按「模型节点 → 条件边 → 工具节点 → 回到模型节点」连边、最后 compile 成可 invoke 的图。理解这四步，就能把「框架帮我做了什么」逐条对回第 041 讲的循环骨架。",
+            "排错时先确认「图是不是按预期编译的」，再看「这次输入走了哪条路径」，顺序反了会把结构问题误判成模型问题。可操作的检查：打印编译后的节点列表与边列表，确认工具名都在、条件边的终止分支存在；然后再用固定脚本跑一次 invoke 看实际流转。"
+          ],
+          "code": {
+            "title": "编译前后各看一次结构",
+            "lang": "js",
+            "body": "const agent = create_agent({ model, tools: TOOLS, systemPrompt, checkpointer })\nconsole.log(agent.nodes)        // 应含 model / tools / __end__\nconst out = await agent.invoke({ messages }, { configurable: { thread_id } })\n// 与自研 Runtime 对照：examples/atlas/runtime.mjs 的六处确定性保证是否都还在",
+            "note": "thread_id 传进 configurable，是第 050 讲检查点在框架侧的落法。"
+          }
+        },
+        {
+          "title": "状态构建里最容易漏的两项",
+          "paras": [
+            "一是身份与租户：不要把 tenantId 放进模型可见的 state 让模型有机会改写，应由服务端在执行工具时注入（第 030 讲）。二是预算：框架的默认循环往往有 recursion_limit 一类的上限，但它只管步数，不管 Token 与金额，也不管第 045 讲的重复动作检测；这些要用中间件或自定义节点补上。",
+            "把框架默认参数当成「起步值」而不是「安全保证」。第 062 讲的 Middleware 正是补这些横切逻辑的插入点；第 080 讲会写一个同时做围栏与计量的中间件，并用它产出可归因的成本报告。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 61,
+      "chapters": [
+        {
+          "title": "一次 invoke 在图里怎么流转",
+          "paras": [
+            "固定脚本轨迹分三段：入口进 model 节点，返回带 tool_calls 的 AIMessage；条件边读到 tool_calls 非空，转 tools 节点批量执行并产出 ToolMessage；再回到 model 节点，这次没有 tool_calls，条件边指向 __end__，返回最终 state。若把条件边写反（有 tool_calls 就直接结束），会出现「工具声明了却一次都没执行」这种极难察觉的故障。",
+            "与自研 Runtime 逐项对照：model 节点对应 `trace.emit model.call`、tools 节点对应 `execute()` + 回注、条件边对应 `if (!reply.tool_calls?.length)`、__end__ 对应 verify.ok 与 checkpoints。第 041 / 044 / 048 讲的内容在这里全部复用，只是换了实现位置。"
+          ],
+          "code": {
+            "title": "条件边的判定逻辑",
+            "lang": "js",
+            "body": "function route(state) {\n  const last = state.messages.at(-1)\n  return last?.tool_calls?.length ? 'tools' : '__end__'\n}\ngraph.addConditionalEdges('model', route, { tools: 'tools', __end__: '__end__' })\ngraph.addEdge('tools', 'model')",
+            "note": "把 route 改成永远返回 '__end__'，就能复现「一次工具都不执行」的故障。"
+          }
+        },
+        {
+          "title": "流式事件与终止条件",
+          "paras": [
+            "流式输出让前端逐块看到 token，但要注意**事件顺序**：模型节点开始、工具调用提出、工具执行完成、模型再次开始、最终答案，五类事件要带同一个 run_id 与递增 step，否则前端会交错显示。第 088 讲的 AG-UI（面向前端的结构化事件流协议）会把这件事标准化。",
+            "终止条件不能只看「模型不再提工具」。还要叠加：步数上限、Token 预算、重复动作检测、以及第 044 讲的业务完成判据。框架给的是图上的终止边，业务给的是「什么算完成」，两者缺一都会在长任务里出问题。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 62,
+      "chapters": [
+        {
+          "title": "Middleware（中间件）的四个插入点",
+          "paras": [
+            "常见四类钩子：before_model（改 messages、注入记忆、检查预算）、after_model（记录 token、检查是否越权工具）、wrap_tool_call（参数校验、幂等键、限流、审计）、after_agent（收束校验、成本账单）。把顺序写进配置并随 run_id 记录，线上排查时才能复现当时经过了哪些拦截点。",
+            "和第 031 讲的 Server 四道拦截是同一套思路，只是位置从网络边界移到模型调用边界。一个具体组合：before_model 检查 tenant 与预算 → wrap_tool_call 做白名单与幂等 → after_model 累加 token → after_agent 跑 verify 并写成本账单。四个钩子各管一层，互不重叠。"
+          ],
+          "code": {
+            "title": "围栏 + 计量的中间件骨架",
+            "lang": "js",
+            "body": "const guard = {\n  before_model(s) {\n    if (s.tokens > BUDGET) throw new GuardError('TOKEN_LIMIT')\n    return { ...s, messages: injectConstraints(s.messages) }\n  },\n  wrap_tool_call(call, next, ctx) {\n    if (!ALLOWED.has(call.name)) return fail('FORBIDDEN')\n    return next({ ...call, idempotencyKey: `${ctx.runId}:${call.name}` })\n  },\n  after_agent(s) { trace.emit({ type: 'bill', ...costBill(s.steps) }); return verify(s) }\n}",
+            "note": "第 080 讲会把这个骨架写成完整可运行版，并用 Scorecard 展示各维度分数。"
+          }
+        },
+        {
+          "title": "别在中间件里破坏流式与状态",
+          "paras": [
+            "两条禁忌：一是 before_model 里同步做耗时 I/O（鉴权 RPC、长检索），会让首 token 延迟明显变长，流式体验崩掉；二是 wrap_tool_call 里改写返回结构却没同步改下游解析器，工具结果形状变了，最不显眼的地方会出错。",
+            "验证方式：打开流式跑一遍，断言事件顺序与总数不变；跑固定评测集，断言六个维度分数不因加了中间件而漂移。中间件是横切逻辑，理论上不该改变业务结果——任何分数变化都说明它越界了。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 63,
+      "chapters": [
+        {
+          "title": "用 State / Node / Edge 表达带人工节点的流程",
+          "paras": [
+            "LangGraph（状态图）把流程写成显式三元组：State 定义共享数据结构与合并规则、Node 是纯函数（收 state、返回部分 state 更新）、Edge 决定下一步走哪（可以是条件函数）。相比第 059 讲的管道，图的优势是**能循环、能分支、能持久化中间状态**。",
+            "一个报销流程的 State：{ messages, draft, approval: 'pending'|'approved'|'rejected', revision, total }；节点：collect → calculate → human_review → publish；条件边：human_review 后按 approval 分别回到 calculate（驳回重做）或去 publish。Reducer（合并规则）要写明 messages 是追加而不是覆盖，否则每个节点返回 messages 时会把历史清掉。"
+          ],
+          "code": {
+            "title": "状态定义与条件边",
+            "lang": "js",
+            "body": "const State = Annotation.Root({\n  messages: Annotation(reducerAppend),        // 追加，不覆盖\n  approval: Annotation({ reducer: (a, b) => b ?? a }),\n  revision: Annotation({ reducer: (a, b) => b ?? a })\n})\ngraph.addNode('human_review', waitForHuman)\ngraph.addConditionalEdges('human_review', s =>\n  s.approval === 'rejected' ? 'calculate' : 'publish')",
+            "note": "reducer 写错是状态图最常见的静默 bug：症状是「历史莫名只剩最后一条」。"
+          }
+        },
+        {
+          "title": "图上的循环要有显式出口",
+          "paras": [
+            "驳回 → 重算 → 再审批 是一个环，必须给环加最大重试次数或 revision 上限，并在超限时指向一个明确的 escalate 节点。否则模型和人可能在两个节点之间无限来回，而第 045 讲的步数预算只管 Agent 循环、管不到工作流层的环。",
+            "另外一个实务点：人工节点可能等待数小时，图实例不能常驻内存。这正是第 067 讲持久化执行、第 068 讲 __interrupt__ 要解决的问题——图要能被序列化、唤醒、并从同一条边继续。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 64,
+      "chapters": [
+        {
+          "title": "子图、持久化与流式怎么拼起来",
+          "paras": [
+            "大图拆子图的原则是「状态边界」：把一组内部节点封装成子图，只暴露少量输入/输出字段，父图不关心子图内部的循环。检查点按 thread_id 持久化整个 State（第 050 讲），因此子图内部的等待也能被恢复；流式事件按 run_id 聚合，父子图的事件要带层级标记，前端才知道某一块内容属于哪个阶段。",
+            "判断「何时停止依赖框架」的信号：业务需要自定义调度（队列、租约、跨天超时）、需要多租户隔离到存储层、需要把产物版本作为一等公民、或者框架的默认状态形状容不下领域模型。出现这些信号时，把业务状态机搬回自己的模块，框架只负责单个 Agent 的执行——第 066 讲的三层划分就是这个结论。"
+          ]
+        },
+        {
+          "title": "换框架前先做一次对照实验",
+          "paras": [
+            "用同一份固定评测集，分别跑自研 Runtime（examples/atlas/runtime.mjs）与框架版 create_agent，比较六维评分、Trace 完整度、P95 延迟与单次成本。若框架版在「停止条件」「工具参数」两维明显低，多半是默认终止语义或参数校验没补齐，而不是框架不行。",
+            "把实验结论写成一张表：哪些能力由框架提供、哪些由中间件补、哪些必须自持。第 057 讲的选型矩阵到这里才算真正落地——不是选一个名字，而是划清边界。第 072 讲的流水线综合会同时用到图的编排和自研的状态机。"
+          ],
+          "code": {
+            "title": "同一份评测集跑两个实现",
+            "lang": "bash",
+            "body": "node examples/atlas/run.mjs --stage=3   # L5 运行时组，自研 Runtime 相关断言\n# 框架版：用相同 EVAL_CASES 跑 invoke，把结果喂给 gate(results, baseline)\n# 对照维度：最终答案 / 工具选择 / 工具参数 / 执行步骤 / 停止条件 / 任务结果",
+            "note": "第 097 讲定义这六维；第 099 讲把比较结果接进 CI 做版本门禁。"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,218 @@
+{
+  "stage": "L2",
+  "items": [
+    {
+      "no": 17,
+      "chapters": [
+        {
+          "title": "逐轮把 messages 数组写出来",
+          "paras": [
+            "跑 node examples/starter/run.mjs --stub，normal 脚本只有两条回复。第 0 轮开始时 messages 是 [system, user] 两条；模型返回 tool_calls=[echo]，run.mjs 先用 assistantMessage(reply) 把它转成标准 assistant 消息并 push，数组变三条；随后执行 echo，把结果以 { role:'tool', tool_call_id:'c1-1', content:'…' } push，变四条；第 1 轮模型看到这四条，返回 content 且 tool_calls 为空，再 push 一条 assistant，最终五条并收束。",
+            "把「工具调用」理解成**一轮额外的模型请求**是关键：第一次请求是为了决定做什么，第二次请求是为了读结果并决定还要不要接着做。很多初学者只发一次请求，拿到 tool_calls 后直接把结果格式化给用户，那不是 Agent，是 002 讲说的「带外挂的问答」。判断标准很简单：轨迹里 model.call 的次数是否大于 1。"
+          ],
+          "code": {
+            "title": "assistantMessage：把 reply 变成可回注的历史",
+            "lang": "js",
+            "body": "function assistantMessage(reply) {\n  const m = { role: 'assistant', content: reply.content ?? null }\n  if (reply.tool_calls?.length) {\n    m.tool_calls = reply.tool_calls.map(c => ({\n      id: c.id, type: 'function',\n      function: { name: c.name, arguments: JSON.stringify(c.args || {}) }\n    }))\n  }\n  return m\n}",
+            "note": "content 用 ?? null 而不是 || ''：带工具调用的 assistant 消息，content 就该是 null。"
+          }
+        },
+        {
+          "title": "终止由程序判定，不由模型自评",
+          "paras": [
+            "run.mjs 的循环里，`if (!reply.tool_calls?.length)` 才是正常收束条件，且收束前还要做一次事实校验（统计 Trace 里成功的 tool.call 次数）。另外两条退出路径是 REPEATED_ACTION（同一 name+args 出现第二次）与 STEP_LIMIT（跑满 cfg.MAX_STEPS=8），结束时打印的「终止原因」来自程序变量 stopped，不是模型说的一句「我完成了」。",
+            "把三种 --case 各跑一次就能看出差别：normal 输出「最终答案」；param-error 输出「最终答案」但轨迹里多一条 error=INVALID_PARAM 的 tool.call；loop 输出「终止原因: REPEATED_ACTION」且没有最终答案。第 045 讲会把这三种终止和预算、死循环检测一起系统化，这里先记住：**模型的自我陈述永远不能作为终止依据**。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 18,
+      "chapters": [
+        {
+          "title": "把 echo 的 schema 逐字段读一遍",
+          "paras": [
+            "examples/starter/tools.mjs 里 echo 的声明是：外层 { type:'function', function:{ name, description, parameters } }，parameters 里 type:'object'、properties.text:{ type:'string', description:'要返回的文本' }、required:['text']、additionalProperties:false。四个位置各有作用：description 决定模型什么时候选它；properties 决定参数形状；required 阻止漏参；additionalProperties:false 阻止模型顺手塞一个没定义的字段。",
+            "反直觉的一点是 description 不必写得「智能」，而要写清**边界**：「原样返回一段文本，用于演示工具结果回注；只读、无副作用」比「强大的文本处理工具」有用得多，因为前者明确了它不改变外部状态。add 的 description 也特意写了「结构化数据必须由真实代码计算」——把计算交给工具而不是模型，是 023 讲反模式清单里最常犯的一条。"
+          ]
+        },
+        {
+          "title": "参数校验发生在应用层，模型不参与裁决",
+          "paras": [
+            "跑 --stub --case=param-error：模型第一次提出 echo({ text: 123 })，execute() 检查 typeof args.text !== 'string'，返回 { ok:false, error:{ code:'INVALID_PARAM', message:'text 必须是字符串…', retryable:true } }。这条错误同样以 tool 消息回注，模型第二轮提出 echo({ text:'修正后的文本' }) 并成功。注意 retryable 是**应用判定**的：模型不能自己说「我重试一下」，否则重试次数就不可控了。",
+            "同一个文件里还有 TOO_LARGE（文本超过 200 字）没有设 retryable，因为「截断」需要业务判断，盲目重试只会重复失败。第 022 讲把这套分类扩成表；第 030 讲进一步把身份与权限校验加进 execute()。核心原则不变：**工具声明是给模型看的请求，参数校验是给系统用的拒绝**，两者不能互相替代。"
+          ],
+          "code": {
+            "title": "结构化错误的最小形状",
+            "lang": "js",
+            "body": "function fail(code, message, retryable = false) {\n  return { ok: false, error: { code, message, retryable } }\n}\nif (typeof args.text !== 'string')\n  return fail('INVALID_PARAM', 'text 必须是字符串', true)\nif (args.text.length > 200)\n  return fail('TOO_LARGE', '文本过长，请截断后重试')",
+            "note": "code 供程序分支，message 供模型理解，retryable 供 Runtime 决策——三个字段各服务不同消费者。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 19,
+      "chapters": [
+        {
+          "title": "tool 消息的三个字段缺一不可",
+          "paras": [
+            "run.mjs 回注的是 { role:'tool', tool_call_id: call.id, content: JSON.stringify(result) }。role 让服务端把它识别成工具结果而不是用户输入；tool_call_id 把结果与上一条 assistant 里的某个调用绑定；content 是字符串，因此对象要 JSON.stringify。少掉 tool_call_id，顺序执行时似乎也能跑，一旦并发就会错配。",
+            "错配的具体后果：同一轮模型提出 query_order(9527) 与 query_order(9528) 两个调用，网络返回顺序颠倒，若只按数组下标配对，「9527」的答案会被安到 9528 上，而且这类错误在最终文本里完全看不出来。正确做法是以 id 为键先存进 Map，全部返回后按原 tool_calls 顺序重组，保证历史里的顺序与模型提出调用的顺序一致。"
+          ],
+          "code": {
+            "title": "并发结果按 id 归位",
+            "lang": "js",
+            "body": "const results = await Promise.all(reply.tool_calls.map(c => execute(c, ctx)))\nconst byId = new Map(reply.tool_calls.map((c, i) => [c.id, results[i]]))\nfor (const c of reply.tool_calls) {\n  messages.push({ role: 'tool', tool_call_id: c.id,\n                  content: JSON.stringify(byId.get(c.id)) })\n}",
+            "note": "Promise.all 保序返回，但真实 RPC 常不保序；显式按 id 组装才不依赖实现细节。"
+          }
+        },
+        {
+          "title": "错误也必须回注，哪怕马上要终止",
+          "paras": [
+            "run.mjs 里遇到不可恢复错误会设 stopped='FATAL_TOOL_ERROR'，但**仍然先执行 messages.push 把错误回注**再 break。理由是：错误是这一轮的观测事实，历史里少一条 tool 消息，与上一条 assistant 的 tool_calls 就不配对，后续做回放、续跑或转人工时消息链是不完整的。",
+            "另一个容易忽略的细节是 Trace 也要记失败事件：trace.tool(step, call, result) 在 if 分支之前调用，因此 error=INVALID_PARAM 会留下带 status:'error' 与 error_code 的事件。第 099 讲做失败归因时，靠的正是这条事件而不是模型事后复述的「刚才好像出错了」。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 20,
+      "chapters": [
+        {
+          "title": "先画依赖，再决定哪些能并行",
+          "paras": [
+            "任务「查订单 9527 的状态、物流轨迹，并算一下含税总额」。三个调用里 query_order(id) 与 calculate_tax(amount) 互相独立，可以并行；query_logistics(tracking_no) 的入参来自 query_order 的返回值（tracking_no 事先不知道），必须等第一批完成。若把三个一股脑 Promise.all，第二个调用只能拿到 undefined，工具层返回 INVALID_PARAM，然后多一轮无谓的重试与计费。",
+            "判断准则只有一句：**调用的入参是否依赖另一个调用的返回值**。不依赖就并行，依赖就串行；同批并行调用还要共用一个 step 编号，否则 Trace 里会出现三个孤立步骤，预算统计和回放都对不上。atlas/runtime.mjs 目前对同一轮的多个 tool_calls 用同一个 step 记录，正是这个考虑。"
+          ],
+          "code": {
+            "title": "两批调度，依赖结果作为第二批入参",
+            "lang": "js",
+            "body": "const [order, tax] = await Promise.all([\n  execute({ name: 'query_order', args: { id: '9527' } }, ctx),\n  execute({ name: 'calculate_tax', args: { amount: 299 } }, ctx)\n])\nconst logistics = await execute({\n  name: 'query_logistics', args: { tracking_no: order.value.tracking_no }\n}, ctx)",
+            "note": "第 043 讲 Plan-and-Execute 会把这种依赖写成显式 DAG，而不是靠代码里的 await 顺序隐含表达。"
+          }
+        },
+        {
+          "title": "并行带来的三个新问题",
+          "paras": [
+            "一是结果回注顺序：按 019 讲的 id 归位。二是部分失败：三个调用成功两个、失败一个，不能把整批当失败丢弃，也不能假装全成功；应把失败的那个作为带 error_code 的 tool 消息回注，让模型决定重试还是跳过。三是预算：并行省的是墙钟时间，不省 Token——三次工具结果都要进上下文，成本反而可能因为结果更长而上升。",
+            "一个具体数字：三次串行 P95 约 3×900ms=2.7s，并行降到约 950ms，但输入 Token 从 756 涨到 1,180，因为多了两条结果。所以「能并行就并行」只在延迟是瓶颈时成立；若任务本身跑在离线批处理里，串行的简单性和可排错性往往更值钱。第 102 讲会把延迟与成本拆成两条独立曲线来看。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 21,
+      "chapters": [
+        {
+          "title": "一次退款被重复提出时会发生什么",
+          "paras": [
+            "examples/atlas/tools.mjs 里有一个模块级的 `const effects = new Map()`，execute() 对写操作先算 key = call.idempotencyKey || `${ctx.runId}:${call.name}:${JSON.stringify(safe)}`，若 effects 里已有这个 key 就直接返回 { ok:true, value:seen, deduped:true }，不再执行 def.run。所以模型第 3 步和第 5 步都提出 refund({id:'9527',amount:299}) 时，账上只会发生一次退款，第二次返回值多一个 deduped 标记。",
+            "key 的构造值得细看：包含 runId，意味着同一次运行内相同参数才被去重；不同运行（用户重新点了「再试一次」）会生成新 key，因此**跨运行**仍要靠业务侧的真实幂等键（例如订单号+业务流水号）。混淆这两层是常见事故：只在内存 Map 里做了去重，服务重启后同一个请求重放，退款又执行了一遍。"
+          ],
+          "code": {
+            "title": "执行前的幂等短路",
+            "lang": "js",
+            "body": "const key = call.idempotencyKey || `${ctx.runId}:${call.name}:${JSON.stringify(safe)}`\nconst seen = effects.get(key)\nif (seen) return { ok: true, value: seen, deduped: true }\nconst value = await def.run(safe, ctx)\neffects.set(key, value)\nreturn { ok: true, value }",
+            "note": "生产里 effects 要换成带唯一约束的数据库表；第 070 讲的补偿事务、第 103 讲的幂等都会回到这里。"
+          }
+        },
+        {
+          "title": "重试、重复调用、补偿是三件不同的事",
+          "paras": [
+            "重试：上一次**没成功**（超时或 5xx），重新发起同一个意图，靠幂等键保证不多做。重复调用：上一次**已成功**但模型没看见结果，又提了一次，同样靠幂等键兜住，但根因是结果回注或 Trace 丢了，要去修消息链。补偿：动作已经生效且不可撤销（例如已发邮件），只能做一个反向动作（发更正邮件），这是新的业务动作，不是重试。",
+            "把三者混在一起的典型症状是「用户收到两封确认邮件」：开发把它当重试问题加了重试上限，其实第二次调用是模型在结果成功回注前的重复提出，需要的是 deduped 短路与更明确的完成判据。第 046 讲的「结果校验」区分的正是「结果不好」和「结果根本没发生」，第 047 讲再按类型选恢复策略。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 22,
+      "chapters": [
+        {
+          "title": "把错误码写成一张可执行的分支表",
+          "paras": [
+            "最小可用分类：INVALID_PARAM（参数不对，retryable:true，改对再试）、NOT_FOUND（查无此对象，retryable:false，换查询条件或转人工）、UNKNOWN_TOOL（不在白名单，retryable:false，属安全事件要记审计）、FORBIDDEN（身份无权，retryable:false，绝不重试）、TOO_LARGE（结果超预算，retryable:false，需截断或改路径引用）。atlas/tools.mjs 的 fail(code, message, retryable) 就是这五类的载体。",
+            "Runtime 只做一次判定：`if (!result.ok && !result.error.retryable)` → stopped='FATAL_TOOL_ERROR' 并升级人工；可恢复错误则照常回注，让下一轮模型自己改。这张表的价值在于**新增一种错误只改表、不改循环**：第 031 讲的限流、第 101 讲的权限矩阵都只是往表里加行。"
+          ],
+          "code": {
+            "title": "Runtime 的单一错误分支",
+            "lang": "js",
+            "body": "if (!result.ok && !result.error.retryable) {\n  stopped = 'FATAL_TOOL_ERROR'\n  trace.guard(step, result.error.code)\n}\nmessages.push({ role: 'tool', tool_call_id: call.id,\n                content: JSON.stringify(result) })",
+            "note": "错误回注在终止判定之后仍会执行——历史完整性优先，见第 019 讲。"
+          }
+        },
+        {
+          "title": "错误信息该写给谁看",
+          "paras": [
+            "同一个错误对象服务三类消费者：code 给程序做分支，message 给模型决定下一步，Trace 里的 error_code 给人做归因。所以 message 要写成「text 必须是字符串（当前收到 number）」这种可操作的话，而不是「执行失败，请稍后重试」——后者既没告诉模型错在哪，也没给排查留线索。",
+            "但不要把内部细节泄给模型：数据库堆栈、内网地址、租户信息都不该进 message，它们属于审计日志。第 100 讲的数据外泄红队里，就有一类样本专门诱导模型把工具错误里的敏感字段复述出来。做法是拆成两个字段：对外 message 精简可操作，对内 detail 写全并只落 Trace。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 23,
+      "chapters": [
+        {
+          "title": "四个反模式，逐个写成重写前后",
+          "paras": [
+            "反模式一：名字含糊。do_stuff(params) 改成 query_order_by_id(id)——模型选错工具的概率直接下降。反模式二：一个工具干两件事。manage_order(action, id, data) 里 action 有四种取值，改成 query_order / refund / cancel 三个独立工具，schema 才能表达约束。反模式三：让模型算数。把「根据单价和数量算总价」交给模型，改成 calculate_total(unit_price, qty) 由代码计算并返回值。反模式四：错误信息写成人话。「出错了」改成 { code:'INVALID_PARAM', message:'id 必须是字符串', retryable:true }。",
+            "还有一类隐蔽反模式：description 里写「如果失败请重试五次」。重试策略属于 Runtime，不属于工具声明；写进提示词等于把控制权交给模型，预算和审计同时失效。审查一份工具清单时，按「名字 / 入参 / 副作用 / 错误 / 权限 / 幂等」六列过一遍，比凭感觉找问题快得多。"
+          ],
+          "code": {
+            "title": "反模式与重写后的对照",
+            "lang": "js",
+            "body": "// 差：一个工具两种语义，参数全靠字符串约定\nmanage_order({ action: 'refund', id: '9527', data: '299' })\n// 好：语义单一、类型明确、写操作带幂等键\nregister('refund', {\n  scope: ['supervisor'],\n  schema: { type: 'object',\n    properties: { id: { type: 'string' }, amount: { type: 'number' } },\n    required: ['id', 'amount'], additionalProperties: false },\n  run: async (a, ctx) => ledger.refund(ctx.idempotencyKey, a.id, a.amount)\n})",
+            "note": "scope 决定谁能看见、谁能调用；第 030 讲会验证「清单过滤」与「执行时复验」缺一不可。"
+          }
+        },
+        {
+          "title": "审查清单怎么用在自己的项目上",
+          "paras": [
+            "拿现有工具清单，逐条问六句：这个名字能否让没读过代码的人猜对用途？每个参数是否有类型、是否有 required、是否关掉了 additionalProperties？这个工具有没有写副作用，有的话幂等键在哪？错误是否返回结构化 code 与 retryable？scope 是否按最小权限设置？description 里有没有混入重试、循环、审批这类本该由 Runtime 管的事？",
+            "六问都过之后再做一次实证：把清单交给模型，用 20 条边界请求（缺参、多字段、跨租户、超大输入）跑一遍，统计选错工具与参数错误的次数。这个数字就是第 097 讲「工具选择」「工具参数」两维评分的来源。只做静态审查不做回放，很容易漏掉「两个工具 description 太像导致混淆」这类问题。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 24,
+      "chapters": [
+        {
+          "title": "MiniAgent v1 的七个文件各管哪一段",
+          "paras": [
+            "config.mjs 读环境变量并给出 MAX_STEPS=8 与 systemPrompt；llm.mjs 把厂商响应规范化成统一 reply；stub.mjs 提供 normal / param-error / loop 三条固定脚本；tools.mjs 声明 TOOLS 并在 execute() 里做白名单与参数校验；trace.mjs 记录 model.call / tool.call / guard.stop 三类事件；run.mjs 把它们串成 guard → model → execute → 回注 → verify 的循环；.env.example 是真实模式的配置模板。",
+            "对照前面七讲：017 是 run.mjs 的循环骨架，018 是 tools.mjs 的 schema，019 是 messages.push 那三行，020 是并行调度（这一版还没做，留到 L5），021 是 execute() 的幂等（starter 用只读工具演示，Atlas 版才落地），022 是 fail() 的分类，023 是 TOOLS 的写法。每一讲都能在文件里指到具体行，这就是「讲完能交付」的检验方式。"
+          ]
+        },
+        {
+          "title": "三条命令就是本阶段的验收",
+          "paras": [
+            "node examples/starter/run.mjs --stub 应得到最终答案且 Trace 中有一条 ok 的 tool.call；--case=param-error 应看到 error=INVALID_PARAM 后修正并成功；--case=loop 应看到 guard.stop REPEATED_ACTION 而不是最终答案。三条都跑通，才说明闭环、错误恢复、预算终止这三项能力真的在代码里，而不是只在文字里。",
+            "一个常见的自测误区：三条命令都跑通了，就把 MAX_STEPS 从 8 改成 2 再跑一次。正常闭环只需 2 步仍会通过，但 param-error 需要 3 步会被 STEP_LIMIT 截断——这恰好说明「步数预算」和「可恢复错误重试」会互相挤占预算。第 045 讲会把预算拆成步数、Token、墙钟时间三维，避免这种隐性冲突。"
+          ],
+          "code": {
+            "title": "把验收写成可重复执行的检查",
+            "lang": "bash",
+            "body": "for c in normal param-error loop; do\n  echo \"--- $c ---\"\n  node examples/starter/run.mjs --stub --case=$c | grep -E '最终答案|终止原因|tool.call|guard.stop'\ndone",
+            "note": "三条输出分别覆盖：成功收束、可恢复错误、程序强制终止；对应 024 讲交付清单。"
+          }
+        }
+      ],
+      "blocks": [
+        {
+          "kind": "table",
+          "title": "本阶段交付物与后续阶段的接续点",
+          "headers": ["交付物", "现在能做什么", "哪一阶段会扩展它"],
+          "rows": [
+            ["stub.mjs 固定脚本", "免密钥复现三条轨迹", "L5 换成真实 Runtime 的 script"],
+            ["tools.mjs 白名单+校验", "拒绝未知工具与错误参数", "L3 接 MCP、L12 加权限矩阵"],
+            ["trace.mjs 三类事件", "在控制台复现一次运行", "L5 落盘、L12 做失败归因"],
+            ["run.mjs 五步循环", "guard → 模型 → 执行 → 回注 → 收束", "L5 补 checkpoint、L8 补人工中断"]
+          ]
+        }
+      ]
+    }
+  ]
+}

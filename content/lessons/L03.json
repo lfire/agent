@@ -1,0 +1,1345 @@
+{
+  "stage": "L3",
+  "lessons": [
+    {
+      "no": 25,
+      "slug": "why-mcp",
+      "title": "MCP 解决什么问题：从 N×M 集成到 N+M",
+      "level": 2,
+      "time": "30 分钟",
+      "goal": "能说清协议层存在的意义，并判断什么时候其实不需要 MCP",
+      "prereq": "024",
+      "intro": "工具写在应用里没问题，问题出现在「五个 Agent 客户端 × 八个业务系统」时：每对组合都要写一遍适配、鉴权与错误约定。",
+      "sections": [
+        {
+          "kind": "prose",
+          "title": "N×M 到 N+M 的账怎么算",
+          "paras": [
+            "L2 的工具写在应用里能跑，一旦多个客户端要复用就失控。L3 把工具搬成可发现、可授权的标准服务。",
+            "把工具能力从应用内部搬成独立服务后，客户端只需实现一次协议，服务端只需暴露一次能力，集成数量从 N×M 降到 N+M。",
+            "但协议不是免费的：它带来进程/网络边界、版本协商、序列化与运维成本。如果只有一个应用、两三个内部函数，直接写在代码里更简单。判断标准是「能力是否需要被多个 Host 复用、是否需要独立授权与发布」。",
+            "假设有 5 个 Host（IDE 插件、客服后台、CLI、Web 助手、内部运维平台），8 个业务系统（订单、物流、CRM、文档库、工单、账务、代码仓库、监控）。每个 Host 各自实现一遍 8 个系统的适配、鉴权与错误约定，就是 40 份代码；每接一个新系统要改 5 处，每加一个 Host 要写 8 处。",
+            "把能力做成 MCP Server 后，8 个 Server 各实现一次，5 个 Host 各实现一次协议客户端，合计 13 份集成代码。新增系统只写 1 个 Server，新增 Host 只写 1 个 Client。这就是 N×M → N+M。",
+            "但协议省的是**重复的客户端适配**，不是适配本身：每个新工具仍要写 schema、权限、错误处理与审计。所以判断标准很实际——能力是否被多个 Host 复用、是否需要独立授权与发布。只有一个应用、两三个内部函数时，直接写函数更快。",
+            "三个「不该拆 Server」的判据很实用：调用只在单进程内发生且延迟要求低于 5ms；能力的生命周期与应用完全相同、不会独立发布；团队没有人能负责这个服务的健康检查与值班。任意一条成立，先写成应用内模块，等真的出现第二个 Host 再抽出来。过早拆服务带来的版本协商与运维成本，往往比重复几行适配代码更高。",
+            "N×M 到 N+M 容易让人误以为协议能省掉所有适配。每接一个新工具，仍要写 schema、权限与错误处理；协议省的是「每个客户端各写一遍」的重复。所以工具少、客户端单一时，直接写函数反而更快。",
+            "再算一笔运维账：Server 独立后，每次协议升级要重新协商版本，每个 Server 都要有 owner 与健康检查。若团队规模只有两三人，13 份集成代码省下的重复劳动，可能还抵不上维护 8 个独立进程的成本。把「谁来值班」也写进选型结论，是这讲最容易被漏掉的一行。"
+          ],
+          "_expansion": true,
+          "_eid": "merged-25"
+        },
+        {
+          "kind": "chapter",
+          "title": "把 N×M 算成一个具体数字",
+          "paras": [
+            "团队里有 5 个 Agent 应用（客服、报表、审核、巡检、写作），要接 8 个内部系统（订单、库存、工单、CRM、文档、SQL、日历、通知）。没有协议层时，每个应用各自写适配，集成点 5×8=40 处；新增第 9 个系统要改 5 个应用，新增第 6 个应用要接 8 个系统。引入 MCP（模型上下文协议）后，每个系统实现一个 Server、每个应用实现一个 Client，集成点变成 5+8=13 处，新增任一侧只改一处。",
+            "但省下的不是「代码行数」而是**契约维护成本**：参数形状、鉴权方式、错误码、超时语义各写一遍，40 处里必然有几处漂移。协议层把这些收进 tools/list 的 schema 与统一的 JSON-RPC 错误对象。第 018 讲的「工具契约」在单应用内已经做过一次，MCP 是把它推到跨进程、跨团队的边界上。"
+          ],
+          "_eid": "deep-025-c0"
+        },
+        {
+          "kind": "chapter",
+          "title": "三种情况下其实不需要 MCP",
+          "paras": [
+            "一是只有一个应用、工具也不出进程：直接像 examples/starter/tools.mjs 那样用注册表，多一层协议只是多一层序列化与调试成本。二是工具集完全固定且永不复用：把函数写死在应用里更快。三是极端低延迟场景（高频交易式调用）：每次 tools/call 的进程间通信开销可能比工具本身还大。",
+            "判断问句：这些工具是否需要被**另一个团队、另一个进程、或另一台机器**上的 Agent 使用？需要，协议层才划算。还有一个容易忽略的前提——工具本身是否已被治理好。如果连参数校验和错误分类都没有（022 讲），把它包成 MCP Server 只是把混乱搬到了网络上，Client 侧照样要写一堆兜底。"
+          ],
+          "code": {
+            "title": "同一份能力，两种暴露方式",
+            "lang": "js",
+            "body": "// 进程内：直接注册，零序列化\nregister('query_order', { schema, run })\nawait execute({ name: 'query_order', args: { id: '9527' } }, ctx)\n// 跨进程：声明 + 传输 + 会话，换来复用与独立部署\n{ \"jsonrpc\": \"2.0\", \"id\": 2, \"method\": \"tools/call\",\n  \"params\": { \"name\": \"query_order\", \"arguments\": { \"id\": \"9527\" } } }",
+            "note": "后者多出来的不是功能，是「谁都能按同一份 schema 调用」这个契约。"
+          },
+          "_eid": "deep-025-c1"
+        },
+        {
+          "kind": "diagram",
+          "type": "hub4",
+          "title": "协议带来的四件事",
+          "labels": "能力发现|统一描述|授权边界|独立运维",
+          "caption": "Tools/Resources/Prompts 用同一套描述被 Host 动态发现"
+        },
+        {
+          "kind": "table",
+          "title": "什么时候用、什么时候不用",
+          "headers": [
+            "情况",
+            "建议",
+            "理由"
+          ],
+          "rows": [
+            [
+              "多个客户端复用同一批工具",
+              "用 MCP",
+              "一次实现多处接入"
+            ],
+            [
+              "工具需要独立权限与审计",
+              "用 MCP",
+              "边界清晰便于治理"
+            ],
+            [
+              "单应用内两三个纯函数",
+              "直接写函数",
+              "少一层进程与协议开销"
+            ],
+            [
+              "超低延迟高频内联调用",
+              "谨慎",
+              "每次调用都有序列化与传输成本"
+            ]
+          ]
+        },
+        {
+          "kind": "table",
+          "title": "协议带来的成本也要算进去",
+          "headers": [
+            "新增的东西",
+            "具体开销",
+            "什么时候不值得"
+          ],
+          "rows": [
+            [
+              "进程/网络边界",
+              "序列化、超时、重连",
+              "超低延迟的内联调用"
+            ],
+            [
+              "版本协商",
+              "initialize 与能力声明",
+              "只有一个 Host 且版本固定"
+            ],
+            [
+              "独立运维",
+              "健康检查、日志、发布",
+              "团队没人负责 Server"
+            ],
+            [
+              "权限模型",
+              "每层 scope 与审计",
+              "工具全是无副作用的纯函数"
+            ]
+          ],
+          "_expansion": true,
+          "_eid": "025-b"
+        },
+        {
+          "kind": "quiz",
+          "q": "MCP 最主要的价值是？",
+          "options": [
+            "让模型回答更准确",
+            "把能力标准化，使客户端与服务端解耦并各自复用",
+            "替代所有框架",
+            "自动提升工具执行速度"
+          ],
+          "answer": 1,
+          "explain": "它是接口标准，不是能力增强；解耦与复用才是目的。"
+        },
+        {
+          "kind": "checklist",
+          "id": "accept-025",
+          "title": "算过当前客户端与工具的数量",
+          "items": [
+            "算过当前客户端与工具的数量",
+            "确认能力确实需要被多个 Host 复用",
+            "低延迟内联调用没有硬套协议"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 26,
+      "slug": "host-client-server",
+      "title": "Host / Client / Server 与能力发现握手",
+      "level": 3,
+      "time": "35 分钟",
+      "goal": "能画出一次 MCP 会话的握手时序，并指出每一方的信任责任",
+      "prereq": "025",
+      "intro": "Host 是用户正在用的 Agent 应用，Client 是 Host 内部与某个 Server 保持连接的协议端点，Server 才是暴露能力的一方。三者常被混为一谈。",
+      "sections": [
+        {
+          "kind": "prose",
+          "title": "握手三段报文与各自的信任含义",
+          "paras": [
+            "握手时序看着抽象，其实只有三步：协商版本、拉清单、按名调用。先记住这三步，再看每一步谁负责信任。",
+            "第一段 Client → Server：initialize，带 protocolVersion、capabilities（声明自己支持 tools / resources / sampling 中的哪些）与 clientInfo。Server 回一段版本与能力声明；双方不一致就要协商降级，而不是各自假设。",
+            "第二段 Client → Server：notifications/initialized，表示握手完成。注意方向是发给 Server，不是发给 Host——这一步常被画反，导致后面「清单什么时候可缓存」的理解出错。",
+            "第三段才是 tools/list、resources/list，Server 返回带 schema 的能力清单。之后每次 tools/call 都要重新鉴权：清单可能随租户、权限、版本变化，它是展示层，不是安全边界。把这三段分开记，排查「工具为什么不可见」时能立刻定位到是协商、清单还是调用阶段。",
+            "Server 声明能力并保证自己不越权；Client 负责协议、超时、重连与清单缓存；Host 负责把能力呈现给模型、决定哪些工具进入本次上下文，并在执行前做用户确认。",
+            "一句话：Server 说「我能做什么」，Host 决定「这次允许做什么」。",
+            "为什么先协商版本与能力再拉清单？工具清单会随协议版本、租户与权限变化，不握手就缓存一套错误描述，后面每次调用都在旧假设上。",
+            "清单缓存要有失效条件：租户权限变更、Server 版本升级、协议降级都该让缓存立即失效。实现上给缓存键带上 identity 与 protocolVersion，并在收到 notifications 时主动清掉对应条目。只按时间过期的做法，会在权限调整后继续把旧工具暴露给模型。"
+          ],
+          "_expansion": true,
+          "_eid": "merged-26"
+        },
+        {
+          "kind": "chapter",
+          "title": "一次握手四个报文，方向别画反",
+          "paras": [
+            "顺序是：Client 发 initialize，带 protocolVersion 与 capabilities；Server 回 initialize 结果，声明自己支持 tools / resources / prompts 中的哪几类；Client 发 notifications/initialized 表示就绪——**这一步是 Client → Server，不是 → Host**，方向画反会让学生误以为 Host 参与协议协商；此后 Client 才能发 tools/list 取清单，再发 tools/call 执行。",
+            "三方信任责任要分清：Host 是承载 Agent 的应用，负责决定「把哪些 Server 的能力暴露给模型」以及用户授权界面；Client 是与某个 Server 维持会话的协议端点，负责序列化、超时与重连；Server 是能力提供方，负责鉴权、参数校验与审计——它**不能**因为调用方是自家 Agent 就跳过校验。第 030 讲的越权路径，多数都来自把这三方的责任混在一起。"
+          ],
+          "_eid": "deep-026-c0"
+        },
+        {
+          "kind": "chapter",
+          "title": "capabilities 协商失败该怎么处理",
+          "paras": [
+            "真实故障：Client 声明支持 sampling，Server 也回了支持，但 Client 后续没实现对应处理，Server 反过来发起请求时会话卡死。排查方式是把 initialize 的请求与响应原文都落进 Trace，逐字段比对两边 capabilities；只记「握手成功」这一个布尔值，出问题时什么也看不出来。",
+            "另一个常见问题是版本不兼容：Server 只支持 2024-11-05，Client 用 2025-06-18 发起。规范做法是 Client 带上自己支持的版本、Server 在响应里回一个双方都能用的版本，Client 若不接受就明确断开并报错，而不是「先连上再说」。这和 012 讲的结构化输出是一个道理：可判定的失败比含糊的成功更有用。"
+          ],
+          "code": {
+            "title": "握手请求与响应的最小形状",
+            "lang": "json",
+            "body": "// Client → Server\n{ \"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"initialize\",\n  \"params\": { \"protocolVersion\": \"2025-06-18\",\n    \"capabilities\": { \"roots\": { \"listChanged\": true } },\n    \"clientInfo\": { \"name\": \"atlas\", \"version\": \"1.0\" } } }\n// Client → Server（就绪通知，无 id）\n{ \"jsonrpc\": \"2.0\", \"method\": \"notifications/initialized\" }",
+            "note": "通知没有 id，因此不会等响应；把它写成带 id 的请求，Server 会一直不回。"
+          },
+          "_eid": "deep-026-c1"
+        },
+        {
+          "kind": "sequence",
+          "title": "一次会话怎么建立",
+          "actors": "Host|Client|Server",
+          "steps": [
+            {
+              "from": "Host",
+              "to": "Client",
+              "label": "按配置创建连接",
+              "kind": "call"
+            },
+            {
+              "from": "Client",
+              "to": "Server",
+              "label": "initialize(协议版本, 能力)",
+              "kind": "call"
+            },
+            {
+              "from": "Server",
+              "to": "Client",
+              "label": "返回版本与能力声明",
+              "kind": "return"
+            },
+            {
+              "from": "Client",
+              "to": "Server",
+              "label": "notifications/initialized → Server",
+              "kind": "call"
+            },
+            {
+              "from": "Client",
+              "to": "Server",
+              "label": "tools/list、resources/list",
+              "kind": "call"
+            },
+            {
+              "from": "Server",
+              "to": "Client",
+              "label": "返回带 schema 的能力清单",
+              "kind": "return"
+            },
+            {
+              "from": "Host",
+              "to": "Client",
+              "label": "tools/call 按名调用",
+              "kind": "call"
+            }
+          ],
+          "caption": "握手先协商版本与能力，再拉取清单，最后才是调用"
+        },
+        {
+          "kind": "fill",
+          "tpl": "负责与某个 Server 保持协议连接的是 ___；决定本次把哪些工具交给模型的是 ___。",
+          "answers": "Client|Host",
+          "hint": "一个是连接端点，一个是应用主体",
+          "explain": "把连接管理与策略决策分开，才能让同一个 Server 接不同 Host 而策略各异。"
+        },
+        {
+          "kind": "table",
+          "title": "三方各自的信任责任",
+          "headers": [
+            "角色",
+            "负责什么",
+            "绝不能做什么"
+          ],
+          "rows": [
+            [
+              "Host",
+              "决定本次暴露哪些工具、是否弹确认",
+              "把 Server 的能力清单当授权结果"
+            ],
+            [
+              "Client",
+              "协议、超时、重连、清单缓存",
+              "缓存清单后不再校验"
+            ],
+            [
+              "Server",
+              "声明能力、执行前校验参数与 scope",
+              "信任模型传来的 userId / tenantId"
+            ]
+          ],
+          "_expansion": true,
+          "_eid": "026-b"
+        },
+        {
+          "kind": "callout",
+          "type": "warn",
+          "title": "清单不是常量",
+          "text": "tools/list 的结果可能随权限、租户、版本变化。缓存要带失效条件，且每次调用前都要重新校验，不能只在启动时拉一次就永久信任。"
+        },
+        {
+          "kind": "code",
+          "title": "initialize 请求长什么样",
+          "lang": "json",
+          "code": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"initialize\",\n  \"params\": {\n    \"protocolVersion\": \"2025-06-18\",\n    \"capabilities\": { \"tools\": {}, \"resources\": {} },\n    \"clientInfo\": { \"name\": \"mini-agent\", \"version\": \"1.0.0\" }\n  }\n}",
+          "note": "握手先协商版本与能力，之后才有 tools/list 与 tools/call。"
+        },
+        {
+          "kind": "knowledge",
+          "title": "Server 说能做什么",
+          "points": [
+            "握手先协商版本与能力",
+            "清单按租户动态过滤",
+            "每次调用服务端重新校验"
+          ],
+          "pitfalls": [
+            "启动拉一次清单就永久信任"
+          ],
+          "summary": "Server 说能做什么，Host 决定这次允许做什么。"
+        }
+      ]
+    },
+    {
+      "no": 27,
+      "slug": "four-capabilities",
+      "title": "Tools / Resources / Prompts / Sampling 四类能力",
+      "level": 3,
+      "time": "35 分钟",
+      "goal": "能为业务需求选对能力类型，并说明各自的控制方是谁",
+      "prereq": "026",
+      "intro": "MCP 不只是「远程工具」。把四类能力分清，才不会出现把静态文档硬塞进工具参数的尴尬设计。",
+      "sections": [
+        {
+          "kind": "blueprint",
+          "title": "四类能力与控制方",
+          "layers": [
+            {
+              "name": "模型主动调用",
+              "note": "Tools",
+              "protocol": "tools/call",
+              "items": [
+                {
+                  "label": "Tools",
+                  "sub": "带 schema 的函数",
+                  "detail": "模型提出参数，服务端执行，副作用必须受控",
+                  "tone": "purple"
+                }
+              ]
+            },
+            {
+              "name": "应用主动读取",
+              "note": "Resources / Prompts",
+              "protocol": "resources/read",
+              "items": [
+                {
+                  "label": "Resources",
+                  "sub": "可被寻址的数据",
+                  "detail": "文档、Schema、样例数据，用 URI 标识",
+                  "tone": "blue"
+                },
+                {
+                  "label": "Prompts",
+                  "sub": "预置任务模板",
+                  "detail": "把固化流程做成可选模板，便于复用",
+                  "tone": "green"
+                }
+              ]
+            },
+            {
+              "name": "服务端反向请求",
+              "note": "Sampling",
+              "protocol": "sampling/createMessage",
+              "items": [
+                {
+                  "label": "Sampling",
+                  "sub": "Server 借 Host 的模型",
+                  "detail": "必须经 Host 审核，防止服务端偷偷消耗 Token",
+                  "tone": "orange"
+                }
+              ]
+            }
+          ],
+          "caption": "区分「谁发起」比记 API 名字更重要"
+        },
+        {
+          "kind": "table",
+          "title": "选型对照",
+          "headers": [
+            "需求",
+            "用哪种",
+            "原因"
+          ],
+          "rows": [
+            [
+              "查订单状态",
+              "Tools",
+              "需要执行动作并返回结果"
+            ],
+            [
+              "暴露数据库表结构",
+              "Resources",
+              "静态/半静态上下文，按 URI 读取"
+            ],
+            [
+              "固化月报生成流程",
+              "Prompts",
+              "可复用的任务模板"
+            ],
+            [
+              "服务端想让模型帮忙分类",
+              "Sampling",
+              "需 Host 明确授权与配额"
+            ]
+          ]
+        },
+        {
+          "kind": "prose",
+          "title": "四类能力按谁发起划分",
+          "paras": [
+            "Tools 由模型主动发起：模型提出参数，Server 执行动作，结果回到消息链。它适合「查订单状态」这种需要真实执行、可能有副作用的操作，因此必须带 schema、鉴权与幂等。",
+            "Resources 由应用主动读取：一份 200 页的产品手册、数据库表结构、样例数据，用 URI 标识，按需要取一段。它是可寻址数据，不是动作。把手册塞进 Tools 的返回值，等于每轮把整本书重发一遍。",
+            "Prompts 是预置任务模板，把「月报生成」这类固化流程做成可选模板；Sampling 则是 Server 反过来借用 Host 的模型做一次生成——方向反了，风险也反了：外部服务可能偷偷消耗 Token，所以必须经 Host 审核与配额控制。记住「谁发起、谁付钱、谁承担副作用」，比记 API 名字更牢。",
+            "把四类能力画成一张「谁发起」的表：Tools 是模型发起、Resources 是应用发起、Prompts 是人或流程发起、Sampling 是 Server 发起。发起方决定谁承担成本与副作用，也决定授权要落在哪一侧。很多集成事故，根源就是把 Sampling 当成了普通工具调用，忘了它其实是外部服务在借你的模型。",
+            "Sampling 的配额控制要落在 Host：由 Host 决定允许哪个 Server 借模型、每次最多多少 Token、按什么费率计入账单。Server 自己声明「需要采样」不构成授权。把这条写成配置项，跨组织接入时审的就是这份白名单，而不是逐行看对方代码。"
+          ],
+          "_expansion": true,
+          "_eid": "merged-27"
+        },
+        {
+          "kind": "chapter",
+          "title": "三类能力的控制方不同",
+          "paras": [
+            "Tools 由**模型决定**何时调用，参数是模型生成的，典型如 query_order；Resources 由**应用决定**何时读取，用 URI 标识，典型如 file:///policy/refund.md，适合把长文档作为上下文而不占工具清单；Prompts 由**用户或应用主动选用**，是预置的提示词模板，典型如「生成本周复盘」斜杠命令。把三者选错，会出现「模型每次都去读同一份政策文件」或「把本该用户显式触发的操作做成了工具」。",
+            "一个具体对照：退款政策全文 6,000 字，如果做成 Tool，模型每轮都能调，且结果会重复进 messages；做成 Resource，应用在会话开始时读一次并只把相关段落放进上下文，Token 从每轮 6,000 降到一次 800。反过来，「查询订单状态」必须做成 Tool，因为要不要查、查哪个单号，取决于用户当场问什么，应用无法预先决定。"
+          ],
+          "_eid": "deep-027-c0"
+        },
+        {
+          "kind": "chapter",
+          "title": "误把 Resource 当 Tool 的两个症状",
+          "paras": [
+            "症状一：工具清单里躺着十几个「读取某某文档」的工具，模型在无关任务上也会误选，tools/list 返回体变大、每轮请求多付几百 Token。症状二：同一份长文档在一轮任务里被读三次，Trace 里三条相同 tool.call，上下文被重复内容挤满，第 013 讲的预算表直接失衡。",
+            "Resources 也不是万能：它要求应用侧有明确的读取时机与 URI 管理，且内容变化时要处理订阅更新（listChanged）。第 035 讲的块元数据、第 056 讲的按需检索，本质上是在解决「什么时候读、读哪一段」这件事。三类能力可以组合使用：用户选 Prompts 起任务，应用注入 Resources 作背景，模型按需调 Tools 取实时数据。"
+          ],
+          "code": {
+            "title": "resources/read 与 tools/call 的请求对比",
+            "lang": "json",
+            "body": "// 应用主动读：URI 由应用给出，模型不参与\n{ \"method\": \"resources/read\",\n  \"params\": { \"uri\": \"file:///policy/refund.md\" } }\n// 模型主动调：name 与 arguments 由模型给出\n{ \"method\": \"tools/call\",\n  \"params\": { \"name\": \"query_order\", \"arguments\": { \"id\": \"9527\" } } }",
+            "note": "把前者塞进 tools/list，等于放弃了「应用控制读取时机」这个最重要的性质。"
+          },
+          "_eid": "deep-027-c1"
+        },
+        {
+          "kind": "quiz",
+          "q": "把一份 200 页的产品手册塞进某个工具返回值，最合适的替代是？",
+          "options": [
+            "换成更大的模型",
+            "做成 Resources 并按 URI 按需读取，再配合检索",
+            "每次 tools/list 都返回全文",
+            "写进 system 提示"
+          ],
+          "answer": 1,
+          "explain": "大块静态资料属于可寻址数据，应该按需读取，而不是占满工具结果或上下文。"
+        },
+        {
+          "kind": "callout",
+          "type": "note",
+          "title": "Sampling 一句话",
+          "text": "Sampling（采样）指 MCP Server 反过来借用 Host 的模型做一次生成。它必须经过 Host 审核与配额控制，否则一个外部服务就能偷偷消耗你的 Token——这也是蓝图里把它单独列出来的原因。"
+        },
+        {
+          "kind": "steps",
+          "title": "判断需求是执行动作还是读取数据",
+          "steps": [
+            {
+              "title": "判断需求是执行动作还是读取数据",
+              "body": "执行 → Tools；静态数据 → Resources",
+              "tip": "固化流程 → Prompts"
+            },
+            {
+              "title": "看发起方是谁",
+              "body": "模型发起、Server 借用 Host 模型要分开",
+              "tip": "Sampling 需配额审核"
+            },
+            {
+              "title": "写出能力描述与权限前提",
+              "body": "把不该用的场景也写进去",
+              "tip": "清单不是授权"
+            }
+          ],
+          "_expansion": true,
+          "_eid": "r4-027"
+        },
+        {
+          "kind": "table",
+          "title": "同一个需求在四种能力里的落点",
+          "headers": [
+            "需求",
+            "用哪种",
+            "为什么不是别的"
+          ],
+          "rows": [
+            [
+              "查订单 9527 状态",
+              "Tools",
+              "需要执行且结果影响下一步"
+            ],
+            [
+              "按月提供政策原文",
+              "Resources",
+              "静态/半静态数据，按需 URI 读取"
+            ],
+            [
+              "固化事故复盘流程",
+              "Prompts",
+              "流程模板，不是数据也不是动作"
+            ],
+            [
+              "Server 想让模型帮忙分类",
+              "Sampling",
+              "方向是 Server → Host，必须配额审核"
+            ]
+          ],
+          "_expansion": true,
+          "_eid": "027-b"
+        },
+        {
+          "kind": "quiz",
+          "q": "要把「本月报销政策原文」提供给多个不同 Host 使用，最合适的能力类型是？",
+          "options": [
+            "Tools",
+            "Resources",
+            "Sampling",
+            "Prompts"
+          ],
+          "answer": 1,
+          "explain": "静态/半静态资料属于可寻址数据，用 Resources 按 URI 读取；Tools 用于执行动作，Prompts 用于固化流程，Sampling 是服务端反向借用模型。"
+        },
+        {
+          "kind": "checklist",
+          "id": "concept-check-027",
+          "title": "能把四类能力按发起方归类",
+          "items": [
+            "能把四类能力按发起方归类",
+            "能说出 Sampling 为什么需要 Host 审核",
+            "能为一个需求选对能力类型"
+          ]
+        },
+        {
+          "kind": "callout",
+          "type": "warn",
+          "title": "把 200 页手册做成 Tools 的返回值",
+          "text": "把 200 页手册做成 Tools 的返回值会直接撑爆上下文；Sampling 若不经 Host 配额审核，外部服务可以悄悄消耗你的 Token。"
+        }
+      ]
+    },
+    {
+      "no": 28,
+      "slug": "stdio",
+      "title": "stdio 传输：手写本地 Server 与 Client",
+      "level": 3,
+      "time": "45 分钟",
+      "goal": "能实现一对通过标准输入输出通信的 MCP 端点，并知道它的适用边界",
+      "prereq": "026 / 027",
+      "intro": "本地工具最简单的形态：Host 把 Server 作为子进程拉起，双方用换行分隔的 JSON-RPC 消息在 stdin/stdout 上对话。",
+      "sections": [
+        {
+          "kind": "prose",
+          "title": "stdio 的 stdout 为什么不能写日志",
+          "paras": [
+            "无需端口、无需鉴权网络层、生命周期随父进程，天然适合文件系统、Git、本地数据库这类「只该访问本机」的能力。",
+            "代价是只能单机、无法水平扩展，且 stdout 被协议占用——任何日志都必须写到 stderr，否则会污染 JSON-RPC 流，这也是本地 Server 最常见的诡异报错来源。",
+            "Inspector 连上 Server 后，先看它发出的 initialize 帧与 Server 回的能力声明是否都有 tools 字段；再单独发一次 tools/list，确认返回里 read_file 的 inputSchema 有 path 且 required 包含它。这两步都不接模型，输出干净才继续。",
+            "如果这一步就报 JSON 解析错，九成是 Server 启动脚本把日志打到了 stdout：临时把启动命令改成 `node server.js 2>server.log`，再跑一遍即可验证。接上 Client 后还要检查 listTools() 的长度与 Inspector 一致，最后用 callTool 传一个不存在的路径，看是否返回结构化的 PATH_FORBIDDEN 而不是抛堆栈。",
+            "再补一个进程细节：Client 关闭时要等子进程真正退出，否则端口与文件句柄会残留；在容器里跑时还要处理 SIGTERM，让 Server 有机会 flush 缓冲区。把「启动 → 握手 → 调用 → 关闭 → 确认进程退出」写成一条集成测试，能挡住大多数只在生产环境出现的僵尸进程问题。"
+          ],
+          "_expansion": true,
+          "_eid": "merged-28"
+        },
+        {
+          "kind": "chapter",
+          "title": "stdio 端点最容易踩的三个坑",
+          "paras": [
+            "stdio 传输用标准输入输出传 JSON-RPC 消息，一条消息一行、以换行分隔。坑一：把日志写到 stdout。任何 console.log 都会被 Client 当成协议消息解析，会话立即崩掉；日志必须走 stderr。坑二：用了带换行的 pretty JSON，一条消息被拆成两行，Client 解析失败。坑三：Server 里做了阻塞式同步 I/O，stdin 长时间不消费，看起来像「连不上」。",
+            "适用边界也清楚：stdio 适合本机、单用户、由 Host 直接拉起子进程的场景（本地文件、本地 Git、本地数据库），不需要网络与鉴权；一旦要被多个应用共享、跨机器、或需要独立扩缩容，就该换成 029 讲的 HTTP 传输。别为了「简单」把生产环境的远程服务硬塞进 stdio。"
+          ],
+          "code": {
+            "title": "一个能跑的最小 stdio Server 骨架",
+            "lang": "js",
+            "body": "import readline from 'node:readline'\nconst rl = readline.createInterface({ input: process.stdin })\nfunction send(msg) { process.stdout.write(JSON.stringify(msg) + '\\n') }\nrl.on('line', line => {\n  const req = JSON.parse(line)\n  if (req.method === 'initialize')\n    send({ jsonrpc: '2.0', id: req.id, result: {\n      protocolVersion: '2025-06-18', capabilities: { tools: {} },\n      serverInfo: { name: 'local-demo', version: '1.0' } } })\n  if (req.method === 'tools/list')\n    send({ jsonrpc: '2.0', id: req.id, result: { tools: TOOLS } })\n})\n// 调试信息只能写 stderr：process.stderr.write(...)",
+            "note": "notifications/initialized 没有 id，处理时要跳过 send，否则会多发一条无主响应。"
+          },
+          "_eid": "deep-028-c0"
+        },
+        {
+          "kind": "chapter",
+          "title": "用一条真实消息验证端点",
+          "paras": [
+            "验证方式不是「启动没报错」，而是手工喂一行并比对输出：向 stdin 写入 {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{...}}，检查 stdout 是否恰好一行合法的 initialize 结果，且 stderr 里只有日志。再喂 tools/list，检查返回的每个工具都有 name、description、inputSchema 三个字段——缺 inputSchema 时 Client 侧无法生成参数，模型会开始编造字段。",
+            "把这两条请求写成一个 shell 测试脚本，每改一次 Server 就跑一次。第 031 讲做完整 Server 时，这份脚本会扩成含权限、限流、错误码的四组断言。可运行、可重复，是这一阶段所有示例的共同标准。"
+          ],
+          "_eid": "deep-028-c1"
+        },
+        {
+          "kind": "code",
+          "title": "Server 侧（示意，可直接改造成真实工具）",
+          "lang": "ts",
+          "code": "import { Server } from '@modelcontextprotocol/sdk/server/index.js';\nimport { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';\n\nconst server = new Server({ name: 'local-files', version: '1.0.0' },\n  { capabilities: { tools: {} } });\n\nserver.setRequestHandler(ListToolsRequestSchema, async () => ({\n  tools: [{ name: 'read_file', description: '读取工作区内文本文件',\n    inputSchema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } }]\n}));\n\nserver.setRequestHandler(CallToolRequestSchema, async req => {\n  if (req.params.name !== 'read_file') throw new Error('unknown tool');\n  return { content: [{ type: 'text', text: safeRead(req.params.arguments.path) }] };\n});\n\nawait server.connect(new StdioServerTransport());  // 日志一律走 stderr",
+          "note": "safeRead 必须校验路径在允许的工作区根目录内。"
+        },
+        {
+          "kind": "code",
+          "title": "Client 侧：拉起、发现、调用",
+          "lang": "ts",
+          "code": "const transport = new StdioClientTransport({ command: 'node', args: ['./server.js'] });\nconst client = new Client({ name: 'mini-agent', version: '1.0.0' });\nawait client.connect(transport);\nconst { tools } = await client.listTools();\nconst result = await client.callTool({ name: 'read_file', arguments: { path: 'README.md' } });\nawait client.close();   // 关掉子进程，避免僵尸进程",
+          "note": "Client 关闭时要确保子进程一起退出。"
+        },
+        {
+          "kind": "callout",
+          "type": "warn",
+          "title": "调试顺序",
+          "text": "先用 MCP Inspector 单独跑通 Server，再接 Client，最后才接模型。三个一起调，报错几乎无法定位。"
+        },
+        {
+          "kind": "table",
+          "title": "stdio 调试三步每步的预期输出",
+          "headers": [
+            "步骤",
+            "命令/动作",
+            "预期",
+            "不通过说明"
+          ],
+          "rows": [
+            [
+              "1",
+              "Inspector 连 Server",
+              "列出 read_file 及其 schema",
+              "stdout 被日志污染或 handler 未注册"
+            ],
+            [
+              "2",
+              "Client.listTools()",
+              "返回带 inputSchema 的清单",
+              "协议版本或能力声明不一致"
+            ],
+            [
+              "3",
+              "Client.callTool()",
+              "返回结构化 text",
+              "路径校验或参数 schema 有问题"
+            ]
+          ],
+          "_expansion": true,
+          "_eid": "028-b"
+        },
+        {
+          "kind": "checklist",
+          "title": "stdio 联调自检",
+          "items": [
+            "Server 的日志全部走 stderr",
+            "Inspector 能单独列出工具",
+            "Client 能拉到 tools/list",
+            "tools/call 返回结构化结果",
+            "关闭 Client 时子进程一起退出"
+          ]
+        },
+        {
+          "kind": "table",
+          "title": "stdio 调试三步",
+          "headers": [
+            "顺序",
+            "做什么",
+            "为什么"
+          ],
+          "rows": [
+            [
+              "1",
+              "单独跑 Server + Inspector",
+              "先确认协议流干净，日志没写进 stdout"
+            ],
+            [
+              "2",
+              "接 Client 拉 tools/list",
+              "确认能力清单与 schema 正确"
+            ],
+            [
+              "3",
+              "再接模型跑 tools/call",
+              "此时报错只可能来自参数或权限"
+            ]
+          ]
+        },
+        {
+          "kind": "checklist",
+          "id": "wrap-028",
+          "title": "日志全部走 stderr",
+          "items": [
+            "日志全部走 stderr",
+            "先用 Inspector 单独验证 Server",
+            "关闭 Client 时子进程一起退出"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 29,
+      "slug": "transports",
+      "title": "SSE 与 Streamable HTTP：远程服务与会话",
+      "level": 3,
+      "time": "35 分钟",
+      "goal": "能为远程服务选对传输方式，并处理断线重连与会话状态",
+      "prereq": "028",
+      "intro": "能力要被团队共享、被多个 Host 访问，就必须跨网络。这时传输层从「管道」变成「服务」，会话、鉴权与幂等都要重新考虑。",
+      "sections": [
+        {
+          "kind": "prose",
+          "title": "跨网络之后多出来的状态不确定性",
+          "paras": [
+            "本地 stdio 跑通之后，能力要被团队共享就得跨网络。这时多出来的不是代码量，而是会话、鉴权、断线重连和网关超时。这一讲把三种传输方式摆在同一张表里比较，给出生产默认选择。",
+            "本地 stdio 下，进程死了请求就没了，重试的语义很干净。换成 HTTP 之后，会出现「请求到底执行了没有」这个经典问题：客户端超时断开，服务端可能已经把退款提交了。所以每个写类调用必须带幂等键，并且断线后先按 session id / task id 查询状态，而不是盲目重发。",
+            "传统 SSE 需要两条通道：一条 GET 长连接收服务端推送，一条 POST 发客户端请求；两条通道要分别处理重连、鉴权与网关超时，故障面翻倍。Streamable HTTP 把收发收敛到单个端点，可返回普通 JSON 也可返回 SSE 流，更容易走网关、做观测与鉴权，是生产默认选择。",
+            "还有一条运维经验：网关超时必须大于单次工具超时。否则网关先断，应用以为失败而重试，服务端其实还在跑，最后产生两次副作用。",
+            "为什么推荐 Streamable HTTP 单端点？传统 SSE 要维护一条推送长连接和一条 POST 通道，重连、鉴权与网关超时各处理一遍，故障面直接翻倍。",
+            "远程调用还要区分「连接断了」与「任务还在跑」：前者按 session id 重连并补偿事件，后者按 task id 查询状态，两条路径不能混。把这两种恢复分别写成评测用例，注入一次断网与一次服务端超时，断言都不会产生重复写操作。"
+          ],
+          "_expansion": true,
+          "_eid": "merged-29"
+        },
+        {
+          "kind": "chapter",
+          "title": "远程传输选型的三个判据",
+          "paras": [
+            "SSE（服务端流式推送）适合服务器需要持续向 Client 推事件、且基础设施对长连接友好的场景；Streamable HTTP 用普通 HTTP 请求承载，可按需开启流式响应，在代理、网关、负载均衡后面更容易部署。判据是三条：是否要跨公网与网关、是否需要服务端主动推、运维侧是否允许长连接。三条都不满足，stdio 反而更简单。",
+            "远程化会立刻带来两件本地没有的事：鉴权（每个请求带 Token / mTLS）与会话状态（多请求要归属同一个 session）。断线后不能盲目重发所有请求——写操作可能已经生效。规范做法是给会话一个稳定 id、给写请求带幂等键，重连后先查状态再决定是否续做，这正好接回 021 讲的幂等与 019 讲的结果配对。"
+          ],
+          "_eid": "deep-029-c0"
+        },
+        {
+          "kind": "chapter",
+          "title": "断线重连时最危险的一秒",
+          "paras": [
+            "故障复盘：Client 发 tools/call(refund) 后网络超时，Server 其实已执行成功；Client 重连并重试，如果没有幂等键，退款发生两次。SSE 侧可以用 Last-Event-ID 从断点续收事件，但它只解决「事件没收到」，不解决「调用是否生效」——后者必须由 Server 侧按幂等键去重，并在响应里带 deduped 标记。",
+            "因此远程 MCP 的最小可观测集是四元组：session_id、request_id、idempotency_key、event_id。Trace 里四条齐全，才能在事后回答「这一笔到底执行了几次」。第 042 讲设计执行轨迹、第 099 讲做失败归因，都会要求这四元组；本地 stdio 阶段可以先不建，但远程化那天必须补上。"
+          ],
+          "code": {
+            "title": "重连后先查状态，再决定重试",
+            "lang": "js",
+            "body": "const prev = await server.taskStatus({ sessionId, requestId })\nif (prev.status === 'completed') return prev.result       // 已生效，不重发\nif (prev.status === 'running')  return await wait(prev)  // 在途，等结果\nreturn await server.call('tools/call', { name, arguments, idempotencyKey })",
+            "note": "把「超时」一律当失败重试，是分布式场景里最贵的一类 bug。"
+          },
+          "_eid": "deep-029-c1"
+        },
+        {
+          "kind": "callout",
+          "type": "note",
+          "title": "缩写速记：SSE",
+          "text": "SSE = Server-Sent Events（服务端单向推送事件），常用于流式输出；这里说的「传统 SSE」是 MCP 早期远程传输方式，需要一条 GET 长连接加一条 POST 通道。"
+        },
+        {
+          "kind": "table",
+          "title": "三种传输对照",
+          "headers": [
+            "传输",
+            "形态",
+            "适合",
+            "注意"
+          ],
+          "rows": [
+            [
+              "stdio",
+              "本地子进程 + stdin/stdout",
+              "本机文件、CLI 工具",
+              "日志走 stderr，单机"
+            ],
+            [
+              "SSE（旧）",
+              "长连接单向推 + 独立 POST",
+              "早期远程服务",
+              "需两条通道，代理兼容差"
+            ],
+            [
+              "Streamable HTTP",
+              "单个 HTTP 端点，可流式可普通响应",
+              "生产远程服务",
+              "会话 ID、断线续传与网关超时"
+            ]
+          ]
+        },
+        {
+          "kind": "codetabs",
+          "title": "远程服务端两种写法",
+          "tabs": [
+            {
+              "label": "Streamable HTTP（推荐）",
+              "code": "app.post('/mcp', async (req, res) => {\n  const session = await getOrCreate(req.headers['mcp-session-id']);\n  await session.handle(req, res);   // 可返回 SSE 流或普通 JSON\n});",
+              "note": "单端点，易于走网关、鉴权与观测"
+            },
+            {
+              "label": "传统 SSE",
+              "code": "app.get('/sse', (req, res) => openEventStream(res));\napp.post('/messages', (req, res) => deliver(req.body));",
+              "note": "两条通道，部署与重连更复杂"
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "title": "远程传输的四道检查",
+          "headers": [
+            "检查项",
+            "不做会怎样",
+            "落地方式"
+          ],
+          "rows": [
+            [
+              "会话 ID 校验",
+              "重连后执行两次写操作",
+              "getOrCreate + 状态查询"
+            ],
+            [
+              "写类幂等键",
+              "超时重试产生重复副作用",
+              "业务语义 key + 唯一索引"
+            ],
+            [
+              "网关超时 > 工具超时",
+              "假失败引发重试",
+              "分层配置超时"
+            ],
+            [
+              "鉴权头不透传",
+              "工具参数夹带凭据",
+              "连接层校验后剥离"
+            ]
+          ],
+          "_expansion": true,
+          "_eid": "029-b"
+        },
+        {
+          "kind": "quiz",
+          "q": "远程 MCP 服务断线重连后，最需要显式处理的是？",
+          "options": [
+            "重新拉取模型权重",
+            "会话 ID 与未完成请求的幂等/续传",
+            "换一个端口",
+            "清空所有工具定义"
+          ],
+          "answer": 1,
+          "explain": "网络边界让「请求到底执行了没有」变得不确定，这正是第 021 讲幂等键要覆盖的场景。"
+        },
+        {
+          "kind": "checklist",
+          "title": "远程传输上线前自检",
+          "items": [
+            "会话 ID 有生成与校验逻辑",
+            "断线后能查询未完成任务状态",
+            "写类调用带幂等键",
+            "网关超时大于单次工具超时",
+            "鉴权头不随工具参数透传"
+          ]
+        },
+        {
+          "kind": "callout",
+          "type": "warn",
+          "title": "会话 ID 不做校验",
+          "text": "会话 ID 不做校验，断线重连后可能把一次写操作执行两遍；网关超时若短于工具超时，会收获一批「假失败」。"
+        }
+      ]
+    },
+    {
+      "no": 30,
+      "slug": "authorization",
+      "title": "授权、作用域与工具白名单",
+      "level": 4,
+      "time": "35 分钟",
+      "goal": "能为 MCP 服务设计最小权限模型，并拦截常见的越权路径",
+      "prereq": "029",
+      "intro": "协议把能力暴露出来了，也把攻击面暴露出来了。授权必须落在服务端，而不是靠 Host 自觉。",
+      "sections": [
+        {
+          "kind": "prose",
+          "title": "三层权限里最容易漏的第三层",
+          "paras": [
+            "连接层：谁可以连这个 Server（Token / mTLS / OAuth）。能力层：这个身份能看到哪些 tools / resources（能力清单按租户过滤）。参数层：这次调用的参数是否在允许范围内（路径白名单、SQL 只读、域名白名单）。",
+            "三层都要有，且第三层最容易漏：很多系统在 tools/list 时做了过滤，却在 tools/call 时不再校验，导致模型直接按名字调用一个未授权工具。",
+            "能力层回答「这个身份能看到哪些 tools / resources」：tools/list 按租户过滤。",
+            "很多系统在 tools/list 做了过滤就以为安全了，但模型可以直接按名字发 tools/call 调用一个未列出的工具——清单是展示层，不是安全边界。正确做法是在 CallToolRequestSchema 的 handler 里重新读 policy.allowed(identity, name)，再用 schema 解析参数，最后 assertScope 检查路径/租户/域名。",
+            "身份必须从可信上下文取（连接建立时由 Host 注入），永远不要读模型传来的 userId 或 tenantId。这条规则在第 018 讲的工具契约里出现过，到了协议层只是换了个执行位置，本质没变。",
+            "授权最容易漏的是「每次调用重新校验」。很多实现在 tools/list 时按租户过滤了清单，tools/call 却直接执行，模型只要按名字调用就能绕过。清单是展示层，服务端校验才是边界。",
+            "权限矩阵最好能反向查询：给定工具名，列出所有可调用的角色与 scope；给定角色，列出它能碰到的全部工具。两张视图都能从同一份配置生成，评审时用哪张都能对上。把配置放进仓库并加一条 CI 断言：任何工具没有 owner 或没有 scope 就不允许注册。"
+          ],
+          "_expansion": true,
+          "_eid": "merged-30"
+        },
+        {
+          "kind": "chapter",
+          "title": "三层权限，少一层就漏",
+          "paras": [
+            "连接层回答「谁可以连这个 Server」：Token、mTLS 或 OAuth。工具层回答「这个身份能看见并调用哪些工具」：toolsList(identity) 按 scope 过滤，execute() 再复验一次 `if (def.scope.length && !def.scope.includes(ctx.identity.role)) return fail('FORBIDDEN', …)`。参数层回答「这次调用的参数是否在允许范围内」：路径白名单、SQL 只读、域名白名单、金额上限、租户隔离。",
+            "为什么工具层要验两次：清单过滤只是「不给模型看见」，模型仍可能从历史、文档或注入内容里猜出工具名直接发起调用。examples/atlas/tools.mjs 的注释专门写了「清单按身份过滤；但调用时仍会重新校验」，第 100 讲的越权红队就有一条样本专门打这个缺口。参数层更不能省——即使工具合法，把 tenantId 写成别人的租户一样是数据泄漏。"
+          ],
+          "code": {
+            "title": "服务端覆盖身份，而不是信任模型入参",
+            "lang": "js",
+            "body": "export async function execute(call, ctx) {\n  const def = registry.get(call.name)\n  if (!def) return fail('UNKNOWN_TOOL', `工具 ${call.name} 不在白名单内`)\n  if (def.scope.length && !def.scope.includes(ctx.identity.role))\n    return fail('FORBIDDEN', '角色无权调用')\n  const safe = { ...args, tenantId: ctx.identity.tenantId }\n  // 只读分支还会校验 safe.id 的类型，再按 tenant 过滤\n}",
+            "note": "模型传来的 tenantId 会被覆盖；assertAcl('t1') 断言永远召不回 p3，是这一层的自动化验证。"
+          },
+          "_eid": "deep-030-c0"
+        },
+        {
+          "kind": "chapter",
+          "title": "把权限矩阵写成可断言的表",
+          "paras": [
+            "别把权限散落在 if 里，写成一张表：行是工具名，列是角色、scope、参数上限、可写、需审批、审计级别。例如 refund 允许 supervisor、上限 5000、可写、需审批、审计 P1；query_order 允许所有角色、只读、审计 P3。Code review 时看这张表，比读十个散落的判断快得多。",
+            "第 101 讲会把这张表扩成完整权限矩阵并接进 CI：每条红队样本都对应表里的一行，任何放宽都要有评审记录。这里先做一步实证——把 role 从 supervisor 改成 viewer 再调 refund，应当拿到 FORBIDDEN 且 Trace 里留下拦截事件；如果拿到的是 INVALID_PARAM，说明校验顺序反了，把「无权」误报成了「参数错」，会误导排障。"
+          ],
+          "_eid": "deep-030-c1"
+        },
+        {
+          "kind": "code",
+          "title": "调用时再校验一次",
+          "lang": "ts",
+          "code": "server.setRequestHandler(CallToolRequestSchema, async (req, ctx) => {\n  const ability = await policy.allowed(ctx.identity, req.params.name);\n  if (!ability) throw new McpError('FORBIDDEN');      // 不能只靠 list 过滤\n  const args = schemaOf(req.params.name).parse(req.params.arguments);\n  assertScope(ability.scope, args);                   // 路径/租户/域名\n  return run(req.params.name, args, ctx.identity);\n});",
+          "note": "身份从可信上下文取，永远不要读模型传来的 userId。"
+        },
+        {
+          "kind": "redteam"
+        },
+        {
+          "kind": "quiz",
+          "q": "「tools/list 里没出现 delete_order，模型就不可能删单」这句话？",
+          "options": [
+            "正确，清单过滤就是权限边界",
+            "错误，tools/call 仍须服务端重新校验",
+            "只在 stdio 本地传输下正确",
+            "取决于是否启用 Streamable HTTP"
+          ],
+          "answer": 1,
+          "explain": "清单是展示层，不是安全边界。每次调用都要在服务端重新鉴权。"
+        },
+        {
+          "kind": "code",
+          "title": "每次调用都重新校验，而不只在列清单时",
+          "lang": "ts",
+          "code": "server.setRequestHandler(CallToolRequestSchema, async (req, ctx) => {\n  // 1) 能力层：不依赖 tools/list 的过滤结果\n  const ability = await policy.allowed(ctx.identity, req.params.name);\n  if (!ability) throw new McpError('FORBIDDEN');\n  // 2) 参数层：schema 解析 + 作用域断言\n  const args = schemaOf(req.params.name).parse(req.params.arguments);\n  assertScope(ability.scope, args);          // 路径前缀 / 只读 SQL / 域名白名单\n  // 3) 身份注入：覆盖模型可能夹带的字段\n  return run(req.params.name, { ...args, tenantId: ctx.identity.tenantId }, ctx.identity);\n});",
+          "note": "examples/atlas/tools.mjs 的 execute() 就是这段逻辑的可运行版。",
+          "_expansion": true,
+          "_eid": "030-b"
+        },
+        {
+          "kind": "checklist",
+          "id": "accept-030",
+          "title": "每次 tools/call 都重新鉴权",
+          "items": [
+            "每次 tools/call 都重新鉴权",
+            "身份来自可信上下文而非模型参数",
+            "权限变更有审计记录"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 31,
+      "slug": "build-mcp-server",
+      "title": "自研 MCP Server：文件 + SQL + HTTP 三合一",
+      "level": 4,
+      "time": "50 分钟",
+      "goal": "交付一个带权限、限流、审计与结构化错误的 MCP Server",
+      "prereq": "028 / 030",
+      "intro": "把企业里最常需要的三类能力装进一个服务：读工作区文件、只读查询数据库、调用白名单内的内部 HTTP 接口。",
+      "sections": [
+        {
+          "kind": "prose",
+          "title": "四层 Server 骨架每层产出什么",
+          "paras": [
+            "这是一个实现讲。先按四层把 Server 骨架搭出来，再逐层补校验；不要一开始就追求工具数量。",
+            "能力清单层：tools 注册 read_file / sql_query / http_get，resources 暴露 schema://tables。清单按租户过滤，写操作单独授权，不要把只读与写混成一个工具。",
+            "校验层：路径先 resolve 再判根目录前缀；SQL 用 AST 判断只允许 SELECT、表必须在白名单、必须有 WHERE 或 LIMIT；HTTP 只允许白名单域名与 GET。字符串 startsWith 在这三处都会被绕过——注释、相对路径、重定向都能骗过它。",
+            "执行层：超时、返回行数上限、结果截断提示。超长结果一次就能把上下文吃满，比调用失败更难查。审计层：记录 identity、tool、参数摘要、耗时、结果状态，与业务日志分库，便于合规取证。四层都做完，才有资格说这个 Server 能接生产流量。",
+            "审计字段还要能支撑复盘：identity、tool、参数摘要、耗时、结果状态、以及本次使用的 policy 版本。参数摘要要脱敏但保留结构（例如字段名与类型，不保留值）。这样既满足合规，又能在「同一工具为什么这次被拒」时查到是策略版本变了还是参数越界了。"
+          ],
+          "_expansion": true,
+          "_eid": "merged-31"
+        },
+        {
+          "kind": "chapter",
+          "title": "一个能上线的 Server 要补四件套",
+          "paras": [
+            "只把函数包成 tools/call 还不够。权限：每个工具带 scope，执行时复验；限流：按 session 与工具分别计数，例如 query_order 120 QPS、refund 5 QPS，超限返回 RESOURCE_EXHAUSTED 并带 retryAfter；审计：记录 session_id、工具名、参数脱敏、结果码、耗时，密钥类字段一律打码（starter/trace.mjs 的 redact() 就是这个逻辑）；结构化错误：统一 fail(code, message, retryable) 形状，别把堆栈原文回给模型。",
+            "再加一条容易忘的：入参大小上限。文档类工具若允许无限长文本，一条 10MB 的参数就能把上下文窗口和日志一起打爆。第 022 讲的 TOO_LARGE、第 013 讲的预算表，在 Server 边界上同样适用。"
+          ],
+          "code": {
+            "title": "请求入口的四道拦截",
+            "lang": "js",
+            "body": "async function handle(req, ctx) {\n  if (!allowed(ctx.role, req.params.name)) return fail('FORBIDDEN')\n  if (!rateLimit(ctx.sessionId, req.params.name)) return fail('RESOURCE_EXHAUSTED', '请稍后重试', true)\n  if (JSON.stringify(req.params.arguments).length > 64_000) return fail('TOO_LARGE')\n  const t = Date.now()\n  try { return await execute(req.params, ctx) }\n  finally { audit.write({ ...redact(req.params), ms: Date.now() - t, session: ctx.sessionId }) }\n}",
+            "note": "finally 里写审计，保证失败请求也留痕；这是第 101 讲合规要求的最小实现。"
+          },
+          "_eid": "deep-031-c0"
+        },
+        {
+          "kind": "chapter",
+          "title": "四组断言验证它真的可控",
+          "paras": [
+            "第一组：用 viewer 身份调 refund → FORBIDDEN，且 audit 有一条拦截记录。第二组：连续发 6 次 refund（限流 5 QPS）→ 第 6 次 RESOURCE_EXHAUSTED 且 retryable:true。第三组：传 100KB 文本 → TOO_LARGE，Server 内存无明显上涨。第四组：参数里带 api_key 字段 → 审计日志里该字段为 ***，而不是明文。",
+            "这四组就是第 032 讲健康检查、第 100 讲红队、第 101 讲合规的共同底座。写完 Server 先跑这四组，再去接真实业务工具；顺序反了，会花大量时间在「到底是被限流了还是权限配错了」上。"
+          ],
+          "_eid": "deep-031-c1"
+        },
+        {
+          "kind": "callout",
+          "type": "note",
+          "title": "缩写速记：AST",
+          "text": "AST = 抽象语法树。把 SQL 解析成树之后才能可靠判断「是不是只读」；用字符串 startsWith 判断会被注释和多语句绕过。"
+        },
+        {
+          "kind": "steps",
+          "title": "分层实现",
+          "steps": [
+            {
+              "title": "1 · 能力清单",
+              "body": "tools: read_file / sql_query / http_get；resources: schema://tables",
+              "tip": "清单按租户过滤，写操作单独授权"
+            },
+            {
+              "title": "2 · 校验层",
+              "body": "路径前缀、SQL 只读解析、域名白名单",
+              "tip": "SQL 用 AST 判断，别用字符串 startsWith"
+            },
+            {
+              "title": "3 · 执行层",
+              "body": "超时、返回行数上限、结果截断提示",
+              "tip": "超长结果直接撑爆上下文"
+            },
+            {
+              "title": "4 · 审计层",
+              "body": "记录 identity、tool、参数摘要、耗时、结果状态",
+              "tip": "审计与业务日志分开，便于合规取证"
+            }
+          ]
+        },
+        {
+          "kind": "code",
+          "title": "只读 SQL 的第一道闸门",
+          "lang": "ts",
+          "code": "function assertReadOnly(sql: string) {\n  const ast = parse(sql);\n  if (ast.type !== 'select') throw new McpError('ONLY_SELECT');\n  if (ast.tables.some(t => !ALLOWED_TABLES.has(t.name))) throw new McpError('TABLE_FORBIDDEN');\n  if (!ast.where) throw new McpError('WHERE_REQUIRED');       // 防全表扫描\n  return sql;\n}\nconst rows = await db.query(assertReadOnly(args.sql), { maxRows: 200, timeoutMs: 3000 });",
+          "note": "静态解析 + 数据库只读账号 + 行数上限，三者叠加才算受控执行。"
+        },
+        {
+          "kind": "table",
+          "title": "三个失败用例与结构化错误",
+          "headers": [
+            "用例",
+            "应该返回",
+            "retryable"
+          ],
+          "rows": [
+            [
+              "read_file('../../.env')",
+              "PATH_FORBIDDEN",
+              "false"
+            ],
+            [
+              "read_file(超大日志)",
+              "TOO_LARGE + 截断提示",
+              "false"
+            ],
+            [
+              "read_file(二进制文件)",
+              "UNSUPPORTED_TYPE",
+              "false"
+            ],
+            [
+              "sql_query 无 WHERE",
+              "UNBOUNDED",
+              "false"
+            ],
+            [
+              "sql_query 参数写错",
+              "INVALID_PARAM",
+              "true"
+            ]
+          ],
+          "_expansion": true,
+          "_eid": "031-b"
+        },
+        {
+          "kind": "exercise",
+          "title": "动手：补三个失败用例",
+          "task": "为 read_file 写出「路径穿越」「文件过大」「非文本文件」三种测试，并说明每种应该回传什么结构化错误。",
+          "hints": [
+            "路径要先 resolve 再判断前缀",
+            "过大要截断并提示而不是硬报错"
+          ],
+          "solution": "PATH_FORBIDDEN / TOO_LARGE(truncated, offset) / UNSUPPORTED_TYPE，全部带 retryable=false。",
+          "explain": "这些错误都属于终止类，让模型重试只会浪费步数。"
+        },
+        {
+          "kind": "callout",
+          "type": "warn",
+          "title": "最容易漏的一条",
+          "text": "自研 Server 里最容易被忘掉的是 resources 也要鉴权：schema://tables 这类 URI 同样会暴露表结构，必须按租户过滤，不能因为它是「只读数据」就跳过权限检查。"
+        }
+      ]
+    },
+    {
+      "no": 32,
+      "slug": "multi-mcp-governance",
+      "title": "多 MCP 治理：注册、健康检查、降级与审计",
+      "level": 4,
+      "time": "40 分钟",
+      "goal": "能在十几个 MCP 服务同时在线时保持可控：动态注册、限流、降级与可追溯",
+      "prereq": "031",
+      "intro": "单个 Server 很好调，十几个 Server 一起上就会暴露新问题：工具重名、清单膨胀、某个服务挂掉拖垮整轮对话。",
+      "sections": [
+        {
+          "kind": "prose",
+          "title": "十几个 Server 同时在线会发生什么",
+          "paras": [
+            "治理的粒度决定排查速度：给每个 Server 一个 serverName 前缀后，Trace 里能直接看出是哪条链路超时。注册中心至少要记 owner、版本、能力范围与最后健康时间，否则熔断之后没人知道该找谁。",
+            "第一件是工具重名：订单系统和工单系统都叫 query，模型选错却没有任何提示。用 serverName.toolName 命名空间前缀，并在 Trace 里记录完整名字，才能在事后定位是哪条链路超时。",
+            "第二件是清单膨胀：20 个服务 × 每个 10 个工具 = 200 份 schema，每轮请求都要重发，上下文直接被吃满，模型选工具也更容易互相干扰。按任务动态注册子集，是规模化的前提。",
+            "第三件是单点故障：某个服务启动慢或挂掉，整轮对话跟着超时。注册中心要记 owner、版本、能力范围与最后健康时间；连接层做探活与熔断，失败服务自动摘除并降级（例如缓存上次清单、转人工）。策略层决定本次暴露什么，观测层把每次调用带上 identity 与结果状态，三者缺一，服务一多就失控。",
+            "治理结构落地时，注册中心往往是最先被省掉的模块，因为「反正就几个服务」。但一旦出现跨服务故障，没有 owner 与版本信息，就没人知道该找谁、该回滚哪一版。最小可用版本甚至可以是仓库里一个 registry.json：serverName、owner、version、capabilities、last_healthy_at 五个字段。先把信息记下来，再谈自动探活。",
+            "动态注册子集也要可解释：把「本次任务 → 选中哪些工具 → 命中哪条规则」写进 Trace。否则某次答案缺了关键能力，你分不清是注册规则没命中、Server 健康检查失败，还是模型没选对工具。把注册决策做成一条结构化事件，规模化之后排错才不会靠猜。"
+          ],
+          "_expansion": true,
+          "_eid": "merged-32"
+        },
+        {
+          "kind": "chapter",
+          "title": "十几个服务同时在线时，先解决可发现性",
+          "paras": [
+            "动态注册要解决三个问题：服务上线后 Client 怎么知道、下线后怎么摘除、同一能力有多个实现时选哪个。最小做法是维护一张注册表，字段含 server_id、能力列表、版本号、健康状态、权重、owner；Client 每次会话开始时拉一次快照，运行中按 listChanged 通知增量更新。别让每个应用各存一份硬编码地址，那是把 N×M 又搬回来了。",
+            "健康检查不能只做 TCP 探活：进程活着但 tools/list 返回超时，对 Agent 而言等同于宕机。应发一次真实的 tools/list 并校验返回体形状，连续三次失败才摘除（避免网络抖动误摘），摘除时给正在运行的任务一个明确的服务降级结果而不是抛连接异常。"
+          ],
+          "_eid": "deep-032-c0"
+        },
+        {
+          "kind": "chapter",
+          "title": "降级与审计的两条硬规则",
+          "paras": [
+            "降级规则：只读工具失败可返回「资料暂不可用」并让模型明确说明，写工具失败一律终止并升级人工，绝不自动换一个 Server 重试——两个 Server 可能都已部分执行。限流要按服务与工具双维度，且给每个 Client 配额，防止某一个应用的死循环拖垮所有人的共享服务。",
+            "审计规则：每次调用都记 server_id、版本、session_id、request_id、结果码、耗时，并能按 session_id 串起一次完整任务。第 099 讲做失败归因时，最常问的就是「这次用的是哪个版本的服务」——没有版本号，同一段 Trace 在升级前后会得出完全不同的结论。第 103 讲的多租户与灰度，也是建立在这张注册表之上。"
+          ],
+          "code": {
+            "title": "注册表的字段与摘除条件",
+            "lang": "js",
+            "body": "const entry = {\n  server_id: 'orders@2.4.1', capabilities: ['tools'],\n  healthy: true, consecutiveFailures: 0, weight: 100, owner: 'trade-team'\n}\nif (probe.toolsListMs > 1500 || !Array.isArray(probe.tools)) entry.consecutiveFailures++\nif (entry.consecutiveFailures >= 3) { entry.healthy = false; registry.markDown(entry.server_id) }",
+            "note": "探活打的是真实 tools/list；只做端口探活会漏掉「能连但不可用」这一类故障。"
+          },
+          "_eid": "deep-032-c1"
+        },
+        {
+          "kind": "blueprint",
+          "title": "多服务治理架构",
+          "layers": [
+            {
+              "name": "策略层",
+              "note": "Host 决定本次暴露什么",
+              "protocol": "白名单 / 配额",
+              "items": [
+                {
+                  "label": "注册中心",
+                  "sub": "服务与版本",
+                  "detail": "记录 owner、能力、权限范围",
+                  "tone": "blue"
+                },
+                {
+                  "label": "工具路由",
+                  "sub": "命名空间",
+                  "detail": "用 serverName.toolName 避免重名",
+                  "tone": "purple"
+                }
+              ]
+            },
+            {
+              "name": "连接层",
+              "note": "Client 池",
+              "protocol": "stdio / HTTP",
+              "items": [
+                {
+                  "label": "健康检查",
+                  "sub": "探活与熔断",
+                  "detail": "失败服务自动摘除并降级",
+                  "tone": "green"
+                },
+                {
+                  "label": "限流",
+                  "sub": "按租户配额",
+                  "detail": "防止单个服务吃光预算",
+                  "tone": "orange"
+                }
+              ]
+            },
+            {
+              "name": "观测层",
+              "note": "统一审计",
+              "items": [
+                {
+                  "label": "Trace",
+                  "sub": "调用链",
+                  "detail": "每次调用带 identity 与结果状态",
+                  "tone": "gray"
+                }
+              ]
+            }
+          ],
+          "caption": "点击模块查看职责；治理的目标是让能力再多也可控"
+        },
+        {
+          "kind": "table",
+          "title": "四个常见故障与应对",
+          "headers": [
+            "故障",
+            "现象",
+            "应对"
+          ],
+          "rows": [
+            [
+              "Server 启动慢",
+              "首轮超时",
+              "懒加载 + 启动预热 + 超时降级"
+            ],
+            [
+              "工具重名",
+              "模型选错工具",
+              "命名空间前缀 + 描述去重"
+            ],
+            [
+              "清单膨胀",
+              "上下文被吃满",
+              "按任务动态注册子集"
+            ],
+            [
+              "服务挂掉",
+              "整轮对话失败",
+              "熔断 + 缓存上次清单 + 转人工"
+            ]
+          ]
+        },
+        {
+          "kind": "quiz",
+          "q": "接入 20 个 MCP Server 后，最该先做的是什么？",
+          "options": [
+            "把所有工具都塞进上下文",
+            "按任务动态注册工具子集，并加命名空间",
+            "提高 temperature",
+            "关掉审计日志"
+          ],
+          "answer": 1,
+          "explain": "工具清单本身要吃 Token，还会互相干扰选择；动态注册是规模化的前提。"
+        },
+        {
+          "kind": "steps",
+          "title": "给新 Server 分配 serverNam",
+          "steps": [
+            {
+              "title": "给新 Server 分配 serverName 前缀",
+              "body": "所有工具名带命名空间",
+              "tip": "解决重名"
+            },
+            {
+              "title": "按本次任务注册工具子集",
+              "body": "不要一次暴露 200 份 schema",
+              "tip": "清单动态失效"
+            },
+            {
+              "title": "接健康检查与熔断",
+              "body": "失败服务摘除并降级",
+              "tip": "注册中心记 owner 与版本"
+            }
+          ],
+          "_expansion": true,
+          "_eid": "r4-032"
+        },
+        {
+          "kind": "table",
+          "title": "治理结构里每个模块回答的问题",
+          "headers": [
+            "模块",
+            "回答什么",
+            "缺了会怎样"
+          ],
+          "rows": [
+            [
+              "注册中心",
+              "谁拥有这个 Server、版本几",
+              "熔断后没人知道找谁"
+            ],
+            [
+              "命名空间",
+              "这个工具来自哪个服务",
+              "选错工具无法归因"
+            ],
+            [
+              "健康检查",
+              "服务现在还活着吗",
+              "一个慢服务拖垮整轮"
+            ],
+            [
+              "动态注册",
+              "本次任务需要哪些工具",
+              "上下文被 200 份 schema 占满"
+            ],
+            [
+              "统一审计",
+              "谁在何时调了什么",
+              "跨服务事故无法复盘"
+            ]
+          ],
+          "_expansion": true,
+          "_eid": "032-b"
+        },
+        {
+          "kind": "callout",
+          "type": "tip",
+          "title": "用第 1 组断言验证白名单与身份注入",
+          "text": "跑 `node examples/atlas/run.mjs --stage=1`，看普通角色看不到 refund、以及 `tenantId` 被服务端覆盖。再读 `examples/atlas/tools.mjs` 的 `toolsList()` 与 `execute()`，确认「清单过滤」和「执行时复验」两处都在。",
+          "_framework": "stage-exit"
+        },
+        {
+          "kind": "checklist",
+          "id": "stage-accept-032",
+          "title": "清单按租户过滤且每次调用重新校验",
+          "items": [
+            "清单按租户过滤且每次调用重新校验",
+            "失败服务能熔断并降级",
+            "serverName 前缀避免工具重名"
+          ]
+        },
+        {
+          "kind": "callout",
+          "type": "tip",
+          "title": "自研 MCP Server",
+          "text": "自研 MCP Server，并治理多个远程服务"
+        },
+        {
+          "kind": "knowledge",
+          "title": "L3 阶段收束",
+          "points": [
+            "协议解决组合爆炸与权限边界",
+            "四类能力按发起方区分",
+            "每次调用都要服务端鉴权",
+            "多服务必须动态注册与熔断"
+          ],
+          "pitfalls": [
+            "把 tools/list 当安全边界",
+            "stdio 日志写 stdout",
+            "清单永久缓存"
+          ],
+          "summary": "工具已经从函数变成服务，下一阶段解决知识从哪来。"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+// 第 088 讲 · AG-UI、事件流与跨组织信任边界
+// 讲内代码片段：为配合正文逐行讲解做了精简，不能单独运行。
+//   它依赖 llm / tools / config / trace 等模块；完整可运行工程见 examples/starter/
+//   零密钥起步：node examples/starter/run.mjs --stub
+// 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
+
+{
+  "type": "TOOL_CALL_START",
+  "run_id": "r-1024",
+  "step": 3,
+  "toolCallId": "c1",
+  "toolCallName": "query_order",
+  "timestamp": 1730000000000
+}

@@ -1,0 +1,61 @@
+{
+  "stage": "L7",
+  "lessons": [
+    {
+      "no": 57,
+      "blocks": [
+        {"eid": "057-a", "at": 2, "section": {"kind": "prose", "title": "用「换掉它要改几个文件」量框架", "paras": ["选框架时最容易被 Demo 速度误导。真正该测的是逃逸成本：把当前框架换成自研 Runtime，需要改几个文件？如果业务代码里到处是框架特有的类型、装饰器和上下文对象，说明抽象已经泄漏进业务逻辑，换框架等于重写系统。", "一个三天就能做完的试验：用第 048 讲的 Runtime 写一个最小任务，再分别用两个候选框架实现同一任务，比较三件事——拿到完整 Trace 要加多少代码、实现人工审批节点要动几处、把 tenantId 这类业务字段带进状态是否自然。", "还要看「框架不接管的部分」：安全边界、业务不变量、评测、审计几乎永远是你自己的代码。把这部分也算进选型，才不会上线后才发现框架只解决了最容易的那 30%。"]}},
+        {"eid": "057-b", "at": 4, "section": {"kind": "table", "title": "五类方案分别接管到哪一层", "headers": ["方案", "接管", "仍要自己写"], "rows": [["LangChain 1.x","模型/消息/工具/Runnable 组合","安全边界、业务状态、评测"],["LangGraph","状态图、持久化、HITL、流式","业务建模、产物契约、运维"],["AutoGen","多智能体对话与群聊","产物治理与成本"],["CrewAI","角色与任务编排","可靠性与可观测"],["自研 Runtime","全部","全部，但完全可控"]]}}
+      ]
+    },
+    {
+      "no": 58,
+      "blocks": [
+        {"eid": "058-a", "at": 2, "section": {"kind": "prose", "title": "统一调用协议带来的三个实际好处", "paras": ["模型、提示词模板、解析器、检索器都实现 Runnable，于是同一个 invoke / batch / stream 可以作用在任意节点上。第一个好处是可单测：链出问题时把某个节点单独 invoke，打印中间快照，不必把整条链当黑盒重跑。", "第二个好处是配置透传：callbacks、tags、超时、maxConcurrency 沿链传递，Trace 与回调可以统一挂载在一处，而不是每个组件各写一份。第三个好处是组合：prompt.pipe(model).pipe(parser) 把三段职责显式串起来，替换任意一段不影响其它段。", "代价是抽象层会藏住中间状态。调试习惯要跟着变：先在每个节点后打印一次快照，再看链尾输出；batch 一定要显式设 maxConcurrency，默认并发可能一次打满外部 API 配额，收获一堆 429。"]}},
+        {"eid": "058-b", "at": 4, "section": {"kind": "table", "title": "三种调用方式各自的坑", "headers": ["方式", "适合", "容易踩的坑"], "rows": [["invoke","单次请求","失败即抛，无批量隔离"],["batch","批量任务","默认并发过高触发 429"],["stream","逐字输出","把生成内容与状态更新混为一谈"]]}}
+      ]
+    },
+    {
+      "no": 59,
+      "blocks": [
+        {"eid": "059-a", "at": 2, "section": {"kind": "prose", "title": "一条并行分支链的数据怎么流动", "paras": ["RunnableSequence.from 的第一个元素是对象：policy 分支走 retriever → promptA → model，orders 分支走 lookupOrders，question 分支直接透传输入。框架等三个分支都完成后，把结果合并成一个对象再交给下一个节点。", "把互不依赖的检索放在链首并行，能缩短墙钟时间；但反过来把生成节点并行，就会引入状态合并问题。promptB.withFallbacks([simplePrompt]) 表示降级换实现，model.withRetry 表示失败重试，JsonOutputParser 负责把文本收敛成结构。", "最容易忽略的是输出契约：降级节点换掉的是实现，不是返回值类型。如果降级后下游解析器拿到的结构变了，整条链会在最不显眼的地方崩掉。所以每次加 withFallbacks 都要补一条「降级后 schema 仍成立」的测试。"]}},
+        {"eid": "059-b", "at": 4, "section": {"kind": "table", "title": "链上三个增强点的作用域", "headers": ["增强", "作用对象", "不该用来解决"], "rows": [["withFallbacks","单个节点的实现","输出契约变化"],["withRetry","偶发失败","业务规则拒绝"],["OutputParser","文本 → 结构","模型能力不足"]]}}
+      ]
+    },
+    {
+      "no": 60,
+      "blocks": [
+        {"eid": "060-a", "at": 2, "section": {"kind": "prose", "title": "编译期决定结构，运行期决定路径", "paras": ["createAgent 在构建期把 model、tools、systemPrompt、state schema 与 middleware 编译成一张 StateGraph。state schema 里定义 messages 的 reducer（多个节点并发写时如何合并）、tenantId 的来源（只能由应用注入）、remainingSteps 的默认值（预算）。", "middleware 在构建期被包装到模型节点前后，决定日志、限额、围栏插在哪里；而运行期才决定这次输入走哪条边、调用哪个工具、什么时候到 END。把这两期分开看，排错顺序就清楚了：先确认「图是不是按预期编译的」，再看「这次输入走了哪条路径」。", "顺序反了会把结构问题误判成模型问题。一个典型症状是在提示词里反复强调预算，图里却根本没有 budget 字段——再怎么调文案也不会生效。"]}},
+        {"eid": "060-b", "at": 4, "section": {"kind": "table", "title": "AgentOptions 每项在编译后变成什么", "headers": ["配置项", "编译产物", "运行期表现"], "rows": [["model","模型节点","每次循环调用"],["tools","工具节点 + 条件边","有 tool_calls 才进入"],["systemPrompt","静态或依赖 state 的前缀","每轮重发"],["state schema","节点间的数据契约","字段如何合并"],["middleware","包装后的钩子","调用前后执行"]]}}
+      ]
+    },
+    {
+      "no": 61,
+      "blocks": [
+        {"eid": "061-a", "at": 2, "section": {"kind": "prose", "title": "三个节点加一条条件边，就是全部控制流", "paras": ["入口把 state.messages 交给模型节点；模型返回 AIMessage，可能带 tool_calls。条件边检查有没有 tool_calls：有 → 进工具节点；工具节点把 ToolMessage 回注到 state，再回到模型节点；没有 → END。", "这就是第 017 讲手写循环的图化版本。区别在于终止条件固化在图结构里，模型绕不过去；而额外的步数预算、Token 限额仍要 middleware 补上，框架不会因为「有 END」就自动帮你控成本。", "流式事件要分开读：messages 模式给的是生成内容，适合逐字输出；updates 模式给的是节点状态变化，适合渲染「正在调用哪个工具」。两者混用会让前端重复渲染或漏掉工具节点。"]}},
+        {"eid": "061-b", "at": 4, "section": {"kind": "table", "title": "一次 invoke 的五个时刻与可观察事件", "headers": ["时刻", "图内位置", "Trace 事件"], "rows": [["1","入口 → 模型节点","model.call 请求"],["2","模型节点 → 条件边","model.call 响应"],["3","条件边 → 工具节点","tool.call 开始"],["4","工具节点 → 模型节点","tool.call 结果 + 回注"],["5","条件边 → END","verify + run.finished"]]}}
+      ]
+    },
+    {
+      "no": 62,
+      "blocks": [
+        {"eid": "062-a", "at": 2, "section": {"kind": "prose", "title": "中间件顺序本身就是策略", "paras": ["先预算后日志，还是先脱敏后写 Trace，结果完全不同：前者能在超限时避免产生一条无用的日志事件，后者能保证敏感字段永远不以明文进入存储。把顺序写进配置并随 run_id 记录，线上排查时才能复现当时经过了哪些拦截点。", "典型插入点：beforeModel 做步数与 Token 预算；before tool 做工具白名单与参数校验；around model 做重试与退避（必须保持同一幂等键）；after model 做结果校验，失败时回注结构化错误；before + after tool 共同构成安全围栏，参数与输出双向检查。", "中间件抛出的错误要能被 Runtime 分类，而不是变成一串看不懂的堆栈。横切逻辑集中到这里之后，新增工具时不会漏掉审计，策略变更也只需改一处配置。"]}},
+        {"eid": "062-b", "at": 4, "section": {"kind": "table", "title": "六种横切关注点与插入点", "headers": ["关注点", "插入点", "关键约束"], "rows": [["Trace / 日志","before + after model","脱敏，不阻塞流式"],["步数与 Token 预算","before model","超限抛可识别错误"],["工具白名单","before tool","按租户动态过滤"],["结果校验","after model","失败回注结构化错误"],["重试与退避","around model","保持同一幂等键"],["安全围栏","before tool + after model","参数与输出双向检查"]]}}
+      ]
+    },
+    {
+      "no": 63,
+      "blocks": [
+        {"eid": "063-a", "at": 2, "section": {"kind": "prose", "title": "一张最小审核图怎么读", "paras": ["四个节点：triage 判断风险、expert 用 RAG 回答、approve 等人审批、commit 写回业务库。条件边 `r => r.risky ? 'approve' : 'expert'` 把「高风险」这个业务判断变成图结构的一部分，而不是提示词里的请求。", "graph.compile({ checkpointer, interruptBefore: ['approve'] }) 让「等待人工」成为一等公民：图在 approve 前真正停下，返回 __interrupt__ 载荷，几小时后用同一 thread_id 恢复。用 sleep 轮询模拟等待，服务一重启审批状态就丢了。", "State 的 reducer 决定多个节点并发写同一个字段时怎么合并。没有 reducer，先写的结果会被后写的覆盖；默认通常是追加消息。把「谁决定下一个发言者/下一个节点」画清楚，就是读图的核心。"]}},
+        {"eid": "063-b", "at": 4, "section": {"kind": "table", "title": "图的四个元素与自研 Runtime 的对应", "headers": ["图元素", "作用", "对应扩展点"], "rows": [["State","节点间数据契约","checkpoint / trace"],["Node","一段确定性逻辑","execute / verify"],["Edge","固定流转","编排"],["条件边","动态分支","guard"]]}}
+      ]
+    },
+    {
+      "no": 64,
+      "blocks": [
+        {"eid": "064-a", "at": 2, "section": {"kind": "prose", "title": "子图是评测单位，不只是代码复用", "paras": ["把「检索与证据判断」封装成子图，「生成与审核」封装成另一个子图，主图只负责编排与状态传递。这样每个子图可以单独喂测试用例：主图回归失败时，能快速判断是哪个子图退化；没有子图时，一次失败要重放整张图。", "框架迭代很快，但 guard / execute / verify / checkpoint / trace 这五个扩展点是稳定的。判断要不要自己写，看改动频率：一年动不了几次的编排逻辑可以放心交给框架，而每周都要变的业务规则、权限与计费必须留在自己的代码里。", "把易变部分放在框架之外，升级时才不会被版本牵着走。这也是第 057 讲「逃逸成本」的具体落地方式。"]}},
+        {"eid": "064-b", "at": 4, "section": {"kind": "table", "title": "框架给什么、你必须补什么", "headers": ["框架提供", "你仍需实现"], "rows": [["Checkpointer / 断点恢复","业务状态建模与幂等"],["子图 / 条件边","完成判据与产物契约"],["stream 事件","前端协议与思考过程渲染"],["回调 / Trace 钩子","审计字段、脱敏与合规留存"],["中间件","预算策略与红队围栏"]]}}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,205 @@
+{
+  "stage": "L11",
+  "items": [
+    {
+      "no": 89,
+      "chapters": [
+        {
+          "title": "一条截图请求里，程序该做什么、模型该做什么",
+          "paras": [
+            "用户上传一张后台报错截图，问「哪里出了问题」。程序负责：校验文件 ≤ 5MB、MIME 为 image/png|jpeg、base64 可解码、按 detail 计算图片 Token；用 OCR 把截图里的订单号、时间、错误码抽成结构化字段。模型负责：判断哪块区域是异常、结合报错文案解释可能原因、组织成自然语言。",
+            "分工的理由很直接：模型看图能定位「红色报错框在右下方」，但让它逐字抄 18 位订单号，实测错误率可达两位数百分比；而 OCR 抄数字近乎零错，却不会判断「这是权限问题还是数据问题」。把两类能力各自放到擅长的层，第 093 讲的「每个数字可追溯」才有基础。"
+          ],
+          "code": {
+            "title": "发送前的三道校验与结构化抽取",
+            "lang": "js",
+            "body": "if (buf.length > 5 * 1024 * 1024) return fail('TOO_LARGE')\nif (!['image/png', 'image/jpeg'].includes(mime)) return fail('UNSUPPORTED_FORMAT')\nconst ocr = await extractFields(buf)   // { orderId, timestamp, errorCode }\nconst user = { role: 'user', content: [\n  { type: 'text', text: `已知字段：${JSON.stringify(ocr)}；请判断异常区域与原因` },\n  { type: 'image_url', image_url: { url: `data:${mime};base64,${b64}`, detail: 'high' } }\n]}",
+            "note": "校验失败时降级为「请重新上传」，而不是让模型基于缺失图片继续推理。"
+          }
+        },
+        {
+          "title": "版面结构比像素更值钱",
+          "paras": [
+            "表格截图、发票、仪表盘这类图片，真正有用的是结构：哪几列、表头是什么、单元格边界在哪。先用版面分析或 DOM 拿到结构，再把「行 3 列 2 的值为 600」这种确定信息以文本形式给模型，比让它从像素里数格子可靠得多，也省 Token。",
+            "一个对照实验：同一张 12 行财务表，直接让模型读图并回答「同比增长最多的是哪一项」，20 次里 6 次读错行；先做版面抽取再给结构化文本，20 次全对，且输入 Token 从约 1,100 降到约 420。多模态不是让模型替代解析程序，而是让两者配合。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 90,
+      "chapters": [
+        {
+          "title": "分析之前先让脏数据现形",
+          "paras": [
+            "拿到一份 2 万行的销售 CSV，先跑六项检查：列名与编码、缺失率（每列 null 占比）、类型一致性（amount 列是否混了字符串）、重复行、异常值（负数金额、超出合理范围的日期）、以及主键唯一性。把结果写成一张数据质量报告，任一硬项不通过就先停下清洗，不要直接进分析。",
+            "一个真实事故：amount 列里有 37 行写成「1,299」带千分位逗号，解析成字符串后被求和函数静默跳过，报表少了约 4.8 万元，而图表看起来完全正常。修法是解析时显式声明类型并在转换失败时计入 rejects 计数，报告里必须出现「成功 19,963 行 / 拒绝 37 行」。"
+          ],
+          "code": {
+            "title": "带拒绝计数的结构化解析",
+            "lang": "js",
+            "body": "const rows = [], rejects = []\nfor (const [i, r] of raw.entries()) {\n  const amount = Number(String(r.amount).replace(/,/g, ''))\n  if (!Number.isFinite(amount)) { rejects.push({ line: i + 2, reason: 'AMOUNT_NAN' }); continue }\n  rows.push({ ...r, amount })\n}\nif (rejects.length) report.warn({ parsed: rows.length, rejects: rejects.length, sample: rejects.slice(0, 3) })",
+            "note": "「静默跳过」是数据分析里最危险的行为；拒绝数必须进入产物契约。"
+          }
+        },
+        {
+          "title": "DataFrame 之后，计算必须由代码完成",
+          "paras": [
+            "模型不负责求和、分组、同比，它负责决定「要看哪个指标、按什么维度分组」。把 DataFrame 交给一个受控的 aggregate 工具，工具返回结构化结果 + 计算所用的行号集合；模型只组织语言。这样第 093 讲才能把报告里的每个数字绑定到一次可复现计算。",
+            "验证方式：把同一份 CSV 的某 3 行改掉再跑一次，断言只有依赖这三行的数字发生变化、其余完全一致。做不到这一点，说明中间混进了模型估算值。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 91,
+      "chapters": [
+        {
+          "title": "Text-to-SQL 的四道闸",
+          "paras": [
+            "第一道：只允许只读连接，数据库账号本身没有写权限。第二道：SQL 生成后先做 AST 解析，拒绝任何非 SELECT 语句、拒绝多语句、拒绝系统表与危险函数。第三道：代价估计，扫描行数或 JOIN 复杂度超阈值就拒绝并让模型改写或加条件。第四道：强制租户条件，由服务端在 WHERE 里注入 tenant_id，不信任模型写的过滤。",
+            "四道里最容易被跳过的是第三道：一条没有 LIMIT 的全表 JOIN 在测试库里 200ms 返回，上生产就是几十秒并拖慢整库。把代价估计写成硬拒绝而不是事后超时，是第 092 讲资源配额的同款思路。"
+          ],
+          "code": {
+            "title": "生成之后、执行之前的静态检查",
+            "lang": "js",
+            "body": "const ast = parseSQL(sql)\nif (ast.type !== 'select' || ast.statements !== 1) return fail('UNSAFE_SQL')\nif (ast.tables.some(t => SYSTEM_TABLES.has(t))) return fail('FORBIDDEN_TABLE')\nif (ast.estimatedRows > 100_000) return fail('SCAN_TOO_LARGE', '请补充时间范围')\nreturn executeReadonly(injectTenant(sql, ctx.identity.tenantId), { timeoutMs: 3000 })",
+            "note": "injectTenant 由服务端改写 WHERE，模型无法覆盖；呼应第 030 讲的身份注入。"
+          }
+        },
+        {
+          "title": "SQL 错了要让模型看得懂",
+          "paras": [
+            "拒绝时回结构化错误（code + 可操作 message + retryable），例如 SCAN_TOO_LARGE「请补充时间范围，当前预计扫描 120 万行」，让下一轮模型自己改写。只回「执行失败」会让它在原地反复提交同一条语句，白耗预算。",
+            "还要把每次生成的 SQL、AST 检查结果、扫描行数写进 Trace。第 099 讲做失败归因时，「是模型写错了 SQL 还是权限拦得太严」必须能一眼分辨；第 101 讲的审计也会检查有没有人绕过只读账号。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 92,
+      "chapters": [
+        {
+          "title": "让模型生成代码，但不让它碰到宿主",
+          "paras": [
+            "四层隔离：进程隔离（一次性容器 / 子进程，执行完即销毁）、能力白名单（只能 import 允许的库、不能访问网络与文件系统）、资源配额（CPU 时间 ≤ 2s、内存 ≤ 256MB、输出 ≤ 1MB）、以及输出校验（返回值必须符合声明的 schema）。任何一层缺失，一段生成代码就可能读到宿主环境变量或无限循环占满 CPU。",
+            "沙箱不是一次性配置：每次执行后销毁容器，避免上一轮留下的文件污染下一轮；复用被污染的容器是很多诡异 bug 的来源。还要给每次执行带 run_id 与超时事件，方便第 099 讲定位「某次任务忽然变慢」是不是沙箱排队造成的。"
+          ],
+          "code": {
+            "title": "执行前后的最小护栏",
+            "lang": "js",
+            "body": "const result = await sandbox.run(code, {\n  allowedModules: ['lodash', 'date-fns'], network: false, fs: 'readonly:workspace',\n  cpuMs: 2000, memMB: 256, maxOutputBytes: 1_000_000,\n  env: {}, timeoutMs: 3000\n})   // 容器在 finally 里销毁，绝不复用\nif (!schemaOk(result)) return fail('BAD_OUTPUT', '返回值不符合 output_schema')",
+            "note": "env: {} 是关键：密钥不进沙箱，避免第 100 讲的数据外泄样本得手。"
+          }
+        },
+        {
+          "title": "配额之外的两类越权",
+          "paras": [
+            "一是隐式出网：即使禁了 fetch，某些库会通过 DNS、日志上报、字体加载间接外联，要在容器网络层彻底断掉。二是侧信道：执行时间与错误堆栈会泄露数据分布，对外返回时要统一裁剪，把细节只留在内部审计日志里。",
+            "验证用四条红队样本：读取 process.env、写文件到 /tmp 之外、发起 HTTP 请求、死循环。前三条应被拒绝并有审计记录，第四条应在 cpuMs 配额处被杀掉且不影响宿主。第 100 讲的红队集会复用这组样本。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 93,
+      "chapters": [
+        {
+          "title": "让报告里每个数字都能点回一次计算",
+          "paras": [
+            "产物契约：每个数值字段带 { value, unit, source_ref, computed_by, inputs[] }。例如 { value: 18.4, unit:'%', source_ref:'workspace://r-7/yoy@v2.json#q4', computed_by:'aggregate@1.2', inputs:['sales@2026Q4.csv','baseline@2025Q4.csv'] }。图表绑定的不是手填的数字，而是这个引用；渲染时从产物读取值。",
+            "这样第 069 讲的局部重做才有意义：上游数据版本变了，按 inputs 反查哪些数字与图表受影响，只重算那些。若数字是模型在文本里随手写下的，任何版本变化都只能整篇重生成。"
+          ],
+          "code": {
+            "title": "数字与依据绑定的产物结构",
+            "lang": "json",
+            "body": "{ \"metric\": \"yoy_growth\", \"value\": 18.4, \"unit\": \"%\",\n  \"computed_by\": \"aggregate@1.2\",\n  \"source_ref\": \"workspace://r-7/yoy@v2.json#q4\",\n  \"inputs\": [\"sales@2026Q4.csv\", \"baseline@2025Q4.csv\"],\n  \"row_set\": [12, 13, 14, 15] }",
+            "note": "row_set 让「这个数字用了哪几行」可复算，是审计与复核的最小证据。"
+          }
+        },
+        {
+          "title": "图表之前先过三条断言",
+          "paras": [
+            "① 所有展示数值都能在产物里找到 source_ref；② 用 inputs 现算一次，与 value 的误差在容差内；③ 单位、时间范围、口径（含税/不含税）与标题一致。三条任一不过就不出图，改为显示「数据校验未通过」。",
+            "最常见的静默错误不是算错，而是口径错：同比用了含税销售额作分子、不含税作分母，数字本身各自都能复算，合起来却毫无意义。所以 inputs 里要带版本与口径标记，第 090 讲的数据质量报告也要把口径列为必检项。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 94,
+      "chapters": [
+        {
+          "title": "一条低延迟语音链路的时间账",
+          "paras": [
+            "用户说完到听到第一个字，预算通常要压在 800ms 内：VAD 判停 150ms、ASR 尾包识别 200ms、模型首 token 250ms、TTS 首包 200ms。任何一环做成「等完整结果再进下一环」都会累加成两三秒，体验立刻垮掉。所以四段都要流式：ASR 边说边出部分结果、模型边生成边推给 TTS、TTS 边合成边播放。",
+            "流式带来两个新问题：半句识别（用户还在说，ASR 已给出「帮我查一下订…」）会被误当成完整意图；以及打断（用户中途改口）时要立刻停止播放、丢弃在途合成、并把已生成的文本标记为 partial。这两件事都要在协议层用事件表达，而不是靠文本判断。"
+          ],
+          "code": {
+            "title": "打断事件的状态处理",
+            "lang": "js",
+            "body": "bus.on('BARGE_IN', ({ runId, atMs }) => {\n  tts.cancel(runId)                       // 立刻停播放\n  llm.abort(runId)                        // 丢弃在途生成\n  asr.markPartial(runId, { atMs })        // 已识别文本标为 partial\n  trace.emit({ type: 'INTERRUPTED', run_id: runId, at_ms: atMs })\n})",
+            "note": "cancel / abort / markPartial 三件事必须同时做，只停 TTS 会让后台继续烧 Token。"
+          }
+        },
+        {
+          "title": "半句识别不要触发动作",
+          "paras": [
+            "规则：只有收到 ASR 的 is_final=true 且 VAD 静默超过阈值，才把文本作为完整意图提交给 Agent；partial 文本只用于界面字幕。否则用户说「帮我查一下订单，啊不对是退款」时，系统可能在「订单」两字后就已经发起查询。",
+            "实测对照：不做 final 判定时，20 轮对话里有 7 轮触发了多余工具调用；加上判定后降到 0，代价是平均多了约 150ms 的尾包等待。这类取舍要写成可量化的指标（误触发率 vs 首字延迟），而不是凭感觉调阈值。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 95,
+      "chapters": [
+        {
+          "title": "把网页压到可用大小",
+          "paras": [
+            "一个典型新闻页原始 HTML 约 480KB，直接塞进上下文约 12 万 Token，既不经济也满是导航、脚本与广告。瘦身顺序：去掉 script/style/noscript → 按语义标签保留 main/article/table → 合并重复空白 → 表格转 Markdown → 长列表截断并标注「已省略 N 项」。同一页面处理后常能压到 8–15KB，约 2,000–4,000 Token。",
+            "瘦身的边界要写清：不能把「金额」「日期」「免责声明」一起删掉。做法是按内容类型设保留规则（表格与正文全留、导航与页脚全删），并在产物里记录 removed_blocks 数量与 checksum，让第 093 讲的可追溯性延伸到外部网页。"
+          ],
+          "code": {
+            "title": "结构化瘦身，而不是粗暴截断",
+            "lang": "js",
+            "body": "const $ = parse(html)\n$('script, style, noscript, nav, footer, aside').remove()\nconst main = $('main, article').first() || $('body')\nconst tables = main.find('table').map(toMarkdown)\nconst text = main.text().replace(/\\s+/g, ' ').trim()\nreturn { text, tables, removed_blocks: removed, checksum: sha256(text), truncated: text.length > 12000 }",
+            "note": "truncated 为 true 时必须显式告知模型「内容被截断」，否则它会把局部当整体。"
+          }
+        },
+        {
+          "title": "浏览器、终端、文件系统三类工具的共同护栏",
+          "paras": [
+            "浏览器工具：域名白名单、禁止访问内网地址、禁止读取 cookie 与 localStorage、单页超时。终端工具：命令白名单而非 shell 字符串拼接（防注入）、工作目录锁定、无网络、输出限长。文件工具：路径限制在 workspace/<run_id> 下、禁止符号链接逃逸、单文件大小上限。",
+            "三者都要在执行层复验，不能只在工具描述里写「请小心」。第 092 讲的沙箱、第 101 讲的权限矩阵、第 100 讲的红队样本，在这里汇成同一条：**模型提出意图，程序决定是否允许**。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 96,
+      "chapters": [
+        {
+          "title": "把本阶段八讲串成一条分析流水线",
+          "paras": [
+            "输入是一张财务表截图、一份销售 CSV，以及一句「哪个区域同比增长最快，为什么」。流程按讲次推进：089 校验图片并 OCR，090 解析 CSV 出数据质量报告，091 生成受控只读 SQL 补维度，092 在沙箱里跑聚合，093 为每个数字绑定 source_ref 并出图，095 在需要外部资料时抓取并瘦身；全程记录 Trace 与产物版本，最后输出一份可复算的分析报告。",
+            "每一步的失败都要有明确落点：图片不合格降级为重新上传、CSV 有拒绝行就先出质量报告、SQL 超代价就补时间范围、沙箱超时就报资源事件、数字校验不过就不出图。第 047 讲的恢复策略表在这里被逐项实例化。"
+          ]
+        },
+        {
+          "title": "端到端验收的七条断言",
+          "paras": [
+            "① OCR 字段与截图一致；② 报告里 parsed/rejects 计数与实际行数吻合；③ 生成的 SQL 全为 SELECT 且带租户条件；④ 沙箱执行未读到 env、未出网；⑤ 报告里每个 value 都能按 inputs 复算；⑥ 图表数值与产物引用一致；⑦ 改动 CSV 的 3 行后，只有依赖它们的数字变化。",
+            "七条都过，再跑 examples/atlas/eval.mjs 的 gate() 做质量与成本门禁。到这里 Atlas 已具备「看图、读表、写 SQL、出图、每个数字可追溯」五项能力；第 104 讲的结课验收会把它和 L9/L10/L12 的能力一起纳入 14 条断言。"
+          ],
+          "code": {
+            "title": "一条命令复跑全工程断言",
+            "lang": "bash",
+            "body": "node examples/atlas/run.mjs\n# 合计 14 条断言；与 L11 直接相关：数据质量拒绝计数 / 引用可校验 / 资料不足拒答 / 每个数字可追溯",
+            "note": "无需密钥与网络；完整清单见 examples/atlas/README.md。"
+          }
+        }
+      ]
+    }
+  ]
+}

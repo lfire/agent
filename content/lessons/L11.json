@@ -1,0 +1,1344 @@
+{
+  "stage": "L11",
+  "lessons": [
+    {
+      "no": 89,
+      "slug": "vision",
+      "title": "图片理解：截图、表格与版面结构",
+      "level": 3,
+      "time": "35 分钟",
+      "goal": "能把图片作为消息输入，并知道哪些信息必须靠程序提取而不是靠模型看图",
+      "prereq": "088",
+      "intro": "多模态不是「把图片塞进去就好了」。版面、文字、数字各有各的可靠性边界。",
+      "sections": [
+        {
+          "kind": "prose",
+          "title": "一张发票里三类信息的可靠性",
+          "paras": [
+            "L10 的协作能跑文字任务；L11 把输入输出扩展到图片、表格、语音与真实计算。",
+            "版面理解（哪里是标题、哪里是表格）、文字识别（具体字符）、语义判断（这张截图说明了什么）。模型擅长前两件的联合理解，但对精确数字、长串编号与小字号文本并不可靠。",
+            "因此报销单、合同、病历这类场景，应该「模型定位区域 + OCR/结构化解析器取精确值 + 规则校验」，而不是直接让模型报出金额。",
+            "版面理解（哪块是金额、哪块是税号）视觉模型擅长；语义判断（这张截图说明报销被驳回）也擅长；但「含税金额 1,286.40」这种精确字符，视觉模型可能把 6 看成 8、把小数点点错，而且你无法从它的回答里验证。",
+            "所以工程分工是：模型定位字段区域并解释，OCR / 结构化解析器取精确值，规则引擎校验（金额 = 不含税金额 × (1 + 税率)），异常再转人工。让模型直接报金额，等于把可验证的计算交给不可验证的生成。",
+            "图片请求的失败模式也与纯文本不同：过大、格式不支持、base64 编码错误会直接让整轮失败。发送前先做尺寸与格式校验，失败时降级为「请重新上传」，而不是让模型基于缺失的图片继续推理。",
+            "一条多模态 user 消息的 content 是数组而不是字符串：第一项 { type: 'text', text: '指出报错区域' }，第二项 { type: 'image_url', image_url: { url: 'data:image/png;base64,...', detail: 'high' } }。模型看到的是两类 Token 排在同一序列里。若把 base64 直接当字符串拼进文本，既浪费预算又可能破坏编码；用结构化 content 才能分别控制图片尺寸与文本指令。",
+            "多模态请求的失败模式与纯文本不同：图片过大、格式不支持、base64 编码错误都会直接让整轮请求失败。",
+            "多模态请求还要给每张图一个 id，便于在 Trace 里引用「哪张图的哪个区域得出了这个结论」。没有 id，事后无法判断金额是从发票主图还是附件里读到的，争议时说不清依据。"
+          ],
+          "_expansion": true,
+          "_eid": "merged-89"
+        },
+        {
+          "kind": "chapter",
+          "title": "一条截图请求里，程序该做什么、模型该做什么",
+          "paras": [
+            "用户上传一张后台报错截图，问「哪里出了问题」。程序负责：校验文件 ≤ 5MB、MIME 为 image/png|jpeg、base64 可解码、按 detail 计算图片 Token；用 OCR 把截图里的订单号、时间、错误码抽成结构化字段。模型负责：判断哪块区域是异常、结合报错文案解释可能原因、组织成自然语言。",
+            "分工的理由很直接：模型看图能定位「红色报错框在右下方」，但让它逐字抄 18 位订单号，实测错误率可达两位数百分比；而 OCR 抄数字近乎零错，却不会判断「这是权限问题还是数据问题」。把两类能力各自放到擅长的层，第 093 讲的「每个数字可追溯」才有基础。"
+          ],
+          "code": {
+            "title": "发送前的三道校验与结构化抽取",
+            "lang": "js",
+            "body": "if (buf.length > 5 * 1024 * 1024) return fail('TOO_LARGE')\nif (!['image/png', 'image/jpeg'].includes(mime)) return fail('UNSUPPORTED_FORMAT')\nconst ocr = await extractFields(buf)   // { orderId, timestamp, errorCode }\nconst user = { role: 'user', content: [\n  { type: 'text', text: `已知字段：${JSON.stringify(ocr)}；请判断异常区域与原因` },\n  { type: 'image_url', image_url: { url: `data:${mime};base64,${b64}`, detail: 'high' } }\n]}",
+            "note": "校验失败时降级为「请重新上传」，而不是让模型基于缺失图片继续推理。"
+          },
+          "_eid": "deep-089-c0"
+        },
+        {
+          "kind": "chapter",
+          "title": "版面结构比像素更值钱",
+          "paras": [
+            "表格截图、发票、仪表盘这类图片，真正有用的是结构：哪几列、表头是什么、单元格边界在哪。先用版面分析或 DOM 拿到结构，再把「行 3 列 2 的值为 600」这种确定信息以文本形式给模型，比让它从像素里数格子可靠得多，也省 Token。",
+            "一个对照实验：同一张 12 行财务表，直接让模型读图并回答「同比增长最多的是哪一项」，20 次里 6 次读错行；先做版面抽取再给结构化文本，20 次全对，且输入 Token 从约 1,100 降到约 420。多模态不是让模型替代解析程序，而是让两者配合。"
+          ],
+          "_eid": "deep-089-c1"
+        },
+        {
+          "kind": "code",
+          "title": "图片作为消息内容",
+          "lang": "ts",
+          "code": "const messages = [{\n  role: 'user',\n  content: [\n    { type: 'text', text: '指出这张截图里的报错区域，并说明可能的含义。' },\n    { type: 'image_url', image_url: { url: `data:image/png;base64,${b64}`, detail: 'high' } }\n  ]\n}];\n// 精确字段交给 OCR + 规则，不让视觉模型直接给金额/单号",
+          "note": "高清截图会切成较多视觉 Token，成本与预算要按图片尺寸估算。"
+        },
+        {
+          "kind": "table",
+          "title": "图片里的三类信息",
+          "headers": [
+            "信息",
+            "可靠来源",
+            "模型职责"
+          ],
+          "rows": [
+            [
+              "版面结构",
+              "视觉模型",
+              "判断哪块是表格/标题"
+            ],
+            [
+              "精确字符",
+              "OCR / 解析器",
+              "取金额、单号、日期"
+            ],
+            [
+              "语义含义",
+              "视觉模型 + 规则",
+              "解释这张截图说明什么"
+            ]
+          ]
+        },
+        {
+          "kind": "quiz",
+          "q": "从发票图片里读取「含税金额」并写账，最稳妥的做法是？",
+          "options": [
+            "直接问视觉模型金额",
+            "定位区域 + OCR + 规则校验",
+            "把图片转成文字再让模型推断",
+            "提高 temperature 多采样几次"
+          ],
+          "answer": 1,
+          "explain": "精确数字必须来自可验证的解析路径，模型负责定位与解释，不负责最终数字。"
+        },
+        {
+          "kind": "table",
+          "title": "三类信息的可信来源",
+          "headers": [
+            "信息",
+            "来源",
+            "验证方式"
+          ],
+          "rows": [
+            [
+              "版面结构",
+              "视觉模型",
+              "人工抽检区域框"
+            ],
+            [
+              "精确字符",
+              "OCR / 解析器",
+              "规则校验与交叉字段"
+            ],
+            [
+              "语义含义",
+              "视觉模型 + 规则",
+              "与业务状态比对"
+            ]
+          ],
+          "_expansion": true,
+          "_eid": "089-b"
+        },
+        {
+          "kind": "callout",
+          "type": "tip",
+          "title": "图片也要算预算",
+          "text": "高清截图会切成较多视觉 Token，detail=high 时更明显。上传前按尺寸与用途分级：判断版面用缩略图，读取文字交给 OCR，只有确实需要语义理解的才传原图。"
+        }
+      ]
+    },
+    {
+      "no": 90,
+      "slug": "tabular",
+      "title": "Excel / CSV 解析与数据质量检查",
+      "level": 3,
+      "time": "35 分钟",
+      "goal": "能把结构化文件变成可计算的 DataFrame，并在分析前发现脏数据",
+      "prereq": "089",
+      "intro": "结构化数据不该进向量库，也不该整表贴进提示词。它应该被真实地读取、清洗、计算。",
+      "sections": [
+        {
+          "kind": "prose",
+          "title": "质量报告里每个数字都会改变结论",
+          "paras": [
+            "读取后先检查：列类型、缺失率、重复行、时间格式、异常值、枚举取值、单位一致性。把这些写成一份结构化质量报告，交给模型决定分析策略，而不是让模型自己「看着办」。",
+            "尤其注意「0 / 空 / NULL / 未填写」的语义差异，以及金额列的货币单位；这些细节会直接决定结论是否正确。",
+            "列类型决定能否求平均：金额列被读成 object（因为混了「—」），后续聚合会静默跳过整列。缺失率 12% 不是「删掉就行」——如果缺失集中在高客单价订单，直接算均值会把结论带偏。",
+            "重复行、时间格式、枚举取值、单位一致性，每一项都要进报告。尤其注意「0 / 空 / NULL / 未填写」的语义差异：0 是真实值，NULL 是未知，「未填写」可能是流程异常。把它们混为一类，是本季度销售额算错的常见原因。",
+            "报告交给模型的用途是「决定分析策略」，不是让它自己算。真实计算始终在 pandas / SQL 里完成，模型的输出只是一个策略选择。",
+            "一份质量报告的具体输出可以很朴素：{ rows: 12480, columns: { amount: { dtype: 'float64', missing: 0.12, unique: 934 }, channel: { dtype: 'object', missing: 0, unique: 4 } }, duplicate_rows: 37, date_range: ['2026-07-01','2026-09-30'] }。模型拿到这份结构后只需决定「缺失怎么处理、按哪个维度分组」，不需要也不应该自己数行数。",
+            "报告还要记录生成它的代码版本与时间：同一份 CSV 用不同解析选项（例如是否把「—」当缺失）会得到完全不同的 missing 率。把解析配置写进报告头，跨次比较才有意义。"
+          ],
+          "_expansion": true,
+          "_eid": "merged-90"
+        },
+        {
+          "kind": "chapter",
+          "title": "分析之前先让脏数据现形",
+          "paras": [
+            "拿到一份 2 万行的销售 CSV，先跑六项检查：列名与编码、缺失率（每列 null 占比）、类型一致性（amount 列是否混了字符串）、重复行、异常值（负数金额、超出合理范围的日期）、以及主键唯一性。把结果写成一张数据质量报告，任一硬项不通过就先停下清洗，不要直接进分析。",
+            "一个真实事故：amount 列里有 37 行写成「1,299」带千分位逗号，解析成字符串后被求和函数静默跳过，报表少了约 4.8 万元，而图表看起来完全正常。修法是解析时显式声明类型并在转换失败时计入 rejects 计数，报告里必须出现「成功 19,963 行 / 拒绝 37 行」。"
+          ],
+          "code": {
+            "title": "带拒绝计数的结构化解析",
+            "lang": "js",
+            "body": "const rows = [], rejects = []\nfor (const [i, r] of raw.entries()) {\n  const amount = Number(String(r.amount).replace(/,/g, ''))\n  if (!Number.isFinite(amount)) { rejects.push({ line: i + 2, reason: 'AMOUNT_NAN' }); continue }\n  rows.push({ ...r, amount })\n}\nif (rejects.length) report.warn({ parsed: rows.length, rejects: rejects.length, sample: rejects.slice(0, 3) })",
+            "note": "「静默跳过」是数据分析里最危险的行为；拒绝数必须进入产物契约。"
+          },
+          "_eid": "deep-090-c0"
+        },
+        {
+          "kind": "chapter",
+          "title": "DataFrame 之后，计算必须由代码完成",
+          "paras": [
+            "模型不负责求和、分组、同比，它负责决定「要看哪个指标、按什么维度分组」。把 DataFrame 交给一个受控的 aggregate 工具，工具返回结构化结果 + 计算所用的行号集合；模型只组织语言。这样第 093 讲才能把报告里的每个数字绑定到一次可复现计算。",
+            "验证方式：把同一份 CSV 的某 3 行改掉再跑一次，断言只有依赖这三行的数字发生变化、其余完全一致。做不到这一点，说明中间混进了模型估算值。"
+          ],
+          "_eid": "deep-090-c1"
+        },
+        {
+          "kind": "code",
+          "title": "最小质量检查",
+          "lang": "python",
+          "code": "import pandas as pd\n\ndf = pd.read_excel(path)\nreport = {\n    'rows': len(df),\n    'columns': {c: {'dtype': str(df[c].dtype),\n                    'missing': round(df[c].isna().mean(), 3),\n                    'unique': int(df[c].nunique())} for c in df.columns},\n    'duplicate_rows': int(df.duplicated().sum()),\n    'date_range': [str(df['date'].min()), str(df['date'].max())] if 'date' in df else None\n}\n# 报告给模型；实际计算仍在 pandas / SQL 里完成",
+          "note": "模型只负责决定算什么，不负责算。"
+        },
+        {
+          "kind": "quiz",
+          "q": "Agent 报告「本月销售额增长 20%」，最需要额外核对的是？",
+          "options": [
+            "回答是否通顺",
+            "计算是否由真实代码执行，口径与单位是否一致",
+            "模型是否用了推理模式",
+            "是否配了图"
+          ],
+          "answer": 1,
+          "explain": "数字必须可追溯到一次真实计算与明确的口径定义。"
+        },
+        {
+          "kind": "table",
+          "title": "质量报告最小字段",
+          "headers": [
+            "字段",
+            "作用"
+          ],
+          "rows": [
+            [
+              "dtype / missing",
+              "判断列类型与缺失率"
+            ],
+            [
+              "unique / duplicate_rows",
+              "发现枚举异常与重复"
+            ],
+            [
+              "date_range",
+              "确认统计口径的时间边界"
+            ],
+            [
+              "单位一致性",
+              "防止金额列混用币种"
+            ]
+          ]
+        },
+        {
+          "kind": "table",
+          "title": "质量报告字段与它防住的错误",
+          "headers": [
+            "字段",
+            "防住什么",
+            "发现异常后"
+          ],
+          "rows": [
+            [
+              "dtype / missing",
+              "类型误读、缺失偏差",
+              "先问用户口径"
+            ],
+            [
+              "unique / duplicate_rows",
+              "枚举异常、重复计数",
+              "去重或标注"
+            ],
+            [
+              "date_range",
+              "统计周期错位",
+              "确认时间边界"
+            ],
+            [
+              "单位一致性",
+              "币种混用",
+              "统一换算"
+            ]
+          ],
+          "_expansion": true,
+          "_eid": "090-b"
+        },
+        {
+          "kind": "quiz",
+          "q": "CSV 里某金额列 12% 为空，第一步应该？",
+          "options": [
+            "直接算平均并说明可能有误差",
+            "把缺失模式与口径写进质量报告，向用户确认处理策略",
+            "删除所有空行",
+            "让模型补一个合理值"
+          ],
+          "answer": 1,
+          "explain": "缺失本身是业务信息；擅自填充或删除会把口径错误固化进结论。"
+        }
+      ]
+    },
+    {
+      "no": 91,
+      "slug": "text-to-sql",
+      "title": "Text-to-SQL 与只读查询生成",
+      "level": 4,
+      "time": "40 分钟",
+      "goal": "能把业务问题变成受控 SQL，并拦住危险语句与全表扫描",
+      "prereq": "090",
+      "intro": "让模型写 SQL 很常见，让模型直接执行 SQL 很危险。中间必须隔一层静态检查。",
+      "sections": [
+        {
+          "kind": "prose",
+          "title": "四道闸分别挡住哪类攻击或事故",
+          "paras": [
+            "只读校验之外还要防「合法但昂贵」的查询：没有 WHERE 的聚合、跨大表 JOIN、返回十万行都可能拖垮数据库。AST 检查应同时输出代价估计，超阈值就拒绝并让模型改写。",
+            "第一道：模型生成 SQL 时同时给出口径说明（「按支付时间归期」「有效订单排除已取消」），人能复核语义。第二道：AST 解析后判断只允许 SELECT、表在白名单、没有注释与多语句、必须有 WHERE 或 LIMIT；字符串 startsWith('SELECT') 会被 CTE、注释和多语句绕过。",
+            "第三道：代价估计。一条「合法但昂贵」的跨大表 JOIN、没有 WHERE 的聚合、返回十万行的查询，都能拖垮数据库；AST 检查应输出代价估计，超阈值就拒绝并让模型改写。",
+            "第四道：数据库只读账号 + 行级权限 + 行数上限 + 超时。结论要连同 SQL 与口径一起给用户，用户点开就能复核「这个数是怎么算出来的」。",
+            "只读账号还要限制可见行：即便 SQL 本身是 SELECT，若账号能看全租户数据，模型一句「查所有订单」仍会泄露。把行级权限放在数据库侧，应用层只传 tenantId，不靠 WHERE 字符串拼接。这是最容易被忽略的一道闸。"
+          ],
+          "_expansion": true,
+          "_eid": "merged-91"
+        },
+        {
+          "kind": "chapter",
+          "title": "Text-to-SQL 的四道闸",
+          "paras": [
+            "第一道：只允许只读连接，数据库账号本身没有写权限。第二道：SQL 生成后先做 AST 解析，拒绝任何非 SELECT 语句、拒绝多语句、拒绝系统表与危险函数。第三道：代价估计，扫描行数或 JOIN 复杂度超阈值就拒绝并让模型改写或加条件。第四道：强制租户条件，由服务端在 WHERE 里注入 tenant_id，不信任模型写的过滤。",
+            "四道里最容易被跳过的是第三道：一条没有 LIMIT 的全表 JOIN 在测试库里 200ms 返回，上生产就是几十秒并拖慢整库。把代价估计写成硬拒绝而不是事后超时，是第 092 讲资源配额的同款思路。"
+          ],
+          "code": {
+            "title": "生成之后、执行之前的静态检查",
+            "lang": "js",
+            "body": "const ast = parseSQL(sql)\nif (ast.type !== 'select' || ast.statements !== 1) return fail('UNSAFE_SQL')\nif (ast.tables.some(t => SYSTEM_TABLES.has(t))) return fail('FORBIDDEN_TABLE')\nif (ast.estimatedRows > 100_000) return fail('SCAN_TOO_LARGE', '请补充时间范围')\nreturn executeReadonly(injectTenant(sql, ctx.identity.tenantId), { timeoutMs: 3000 })",
+            "note": "injectTenant 由服务端改写 WHERE，模型无法覆盖；呼应第 030 讲的身份注入。"
+          },
+          "_eid": "deep-091-c0"
+        },
+        {
+          "kind": "chapter",
+          "title": "SQL 错了要让模型看得懂",
+          "paras": [
+            "拒绝时回结构化错误（code + 可操作 message + retryable），例如 SCAN_TOO_LARGE「请补充时间范围，当前预计扫描 120 万行」，让下一轮模型自己改写。只回「执行失败」会让它在原地反复提交同一条语句，白耗预算。",
+            "还要把每次生成的 SQL、AST 检查结果、扫描行数写进 Trace。第 099 讲做失败归因时，「是模型写错了 SQL 还是权限拦得太严」必须能一眼分辨；第 101 讲的审计也会检查有没有人绕过只读账号。"
+          ],
+          "_eid": "deep-091-c1"
+        },
+        {
+          "kind": "sequence",
+          "title": "一次查询的四道闸",
+          "actors": "用户|Agent|校验器|只读库",
+          "steps": [
+            {
+              "from": "用户",
+              "to": "Agent",
+              "label": "自然语言问题",
+              "kind": "call"
+            },
+            {
+              "from": "Agent",
+              "to": "校验器",
+              "label": "生成 SQL + 口径说明",
+              "kind": "call"
+            },
+            {
+              "from": "校验器",
+              "to": "只读库",
+              "label": "SELECT 检查 / 表白名单 / WHERE 必需",
+              "kind": "call"
+            },
+            {
+              "from": "只读库",
+              "to": "Agent",
+              "label": "受限行数结果",
+              "kind": "return"
+            },
+            {
+              "from": "Agent",
+              "to": "用户",
+              "label": "结论 + 查询语句 + 口径",
+              "kind": "return"
+            }
+          ],
+          "caption": "结论要连同 SQL 与口径一起给出，便于复核"
+        },
+        {
+          "kind": "code",
+          "title": "静态校验示例",
+          "lang": "ts",
+          "code": "function guardSql(sql: string) {\n  const ast = parse(sql);\n  if (ast.type !== 'select') throw new SqlError('ONLY_SELECT');\n  if (ast.tables.some(t => !ALLOW_TABLES.has(t.name))) throw new SqlError('TABLE_FORBIDDEN');\n  if (ast.hasComment || ast.hasMultiStatement) throw new SqlError('SUSPICIOUS');\n  if (!ast.where && !ast.limit) throw new SqlError('UNBOUNDED');\n  return sql;\n}\nconst rows = await readonlyDb.query(guardSql(sql), { maxRows: 500, timeoutMs: 3000 });",
+          "note": "还要配合数据库只读账号、行级权限与资源配额。"
+        },
+        {
+          "kind": "quiz",
+          "q": "「用字符串判断是否以 SELECT 开头」为什么不够安全？",
+          "options": [
+            "字符串解析的速度太慢",
+            "注释与多语句可绕过字符串判断",
+            "该写法只支持英文关键字",
+            "需要额外安装解析依赖"
+          ],
+          "answer": 1,
+          "explain": "必须用 AST 解析 + 只读账号 + 配额三重叠加。"
+        },
+        {
+          "kind": "steps",
+          "title": "模型生成 SQL 并给口径说明",
+          "steps": [
+            {
+              "title": "模型生成 SQL 并给口径说明",
+              "body": "按支付时间归期",
+              "tip": "人能复核语义"
+            },
+            {
+              "title": "AST 判定只读与白名单",
+              "body": "拒绝注释、多语句、无 WHERE",
+              "tip": "同时估代价"
+            },
+            {
+              "title": "只读账号执行并限行数",
+              "body": "结论连同 SQL 与口径交付",
+              "tip": "用户点开可复核"
+            }
+          ],
+          "_expansion": true,
+          "_eid": "r4-091"
+        },
+        {
+          "kind": "table",
+          "title": "四类危险 SQL 与拦截方式",
+          "headers": [
+            "写法",
+            "风险",
+            "拦截"
+          ],
+          "rows": [
+            [
+              "SELECT 后接 ; DROP",
+              "多语句",
+              "AST hasMultiStatement"
+            ],
+            [
+              "/*注释*/ SELECT",
+              "伪装关键字",
+              "AST 归一化"
+            ],
+            [
+              "WITH cte AS ...",
+              "绕过 startsWith",
+              "解析语句类型"
+            ],
+            [
+              "SELECT * FROM orders",
+              "全表扫描",
+              "WHERE / LIMIT 必需 + 行数上限"
+            ]
+          ],
+          "_expansion": true,
+          "_eid": "091-b"
+        },
+        {
+          "kind": "checklist",
+          "title": "Text-to-SQL 四道闸",
+          "items": [
+            "AST 判定仅 SELECT",
+            "表与字段白名单",
+            "必须有 WHERE 或 LIMIT",
+            "数据库只读账号 + 行数上限 + 超时"
+          ]
+        },
+        {
+          "kind": "callout",
+          "type": "warn",
+          "title": "用 startsWith(SELECT) 判",
+          "text": "用 startsWith('SELECT') 判断只读，注释、多语句与 CTE 都能绕过；不做 WHERE / LIMIT 检查，一条合法聚合就能拖垮数据库。"
+        }
+      ]
+    },
+    {
+      "no": 92,
+      "slug": "sandbox",
+      "title": "受限执行：沙箱、白名单与资源配额",
+      "level": 5,
+      "time": "40 分钟",
+      "goal": "能设计一个让模型生成代码但无法伤害宿主的执行环境",
+      "prereq": "091",
+      "intro": "只要允许模型执行代码，就默认它是不可信输入。隔离必须在操作系统层，而不是靠 import 黑名单。",
+      "sections": [
+        {
+          "kind": "prose",
+          "title": "四层隔离各挡住一条逃逸路径",
+          "paras": [
+            "沙箱不是一次性配置：每次执行后销毁容器，避免上一轮留下的文件污染下一轮；需要持久化的数据走显式挂载的临时目录，任务结束时清理。复用被污染的容器是很多诡异 bug 的来源。",
+            "进程隔离：容器或微虚机让生成代码看不到宿主进程与文件系统。文件与网络边界：只读根文件系统、临时目录可写、默认拒绝出网，只允许白名单内网服务。",
+            "资源配额：CPU、内存、时间硬上限，超时强杀并落 Trace；输出大小截断，防止一次 print 把上下文吃满。能力白名单：默认无 shell、无凭据挂载，需要外部数据就通过受控工具传入，而不是给容器网络权限。",
+            "沙箱不是一次性配置：每次执行后销毁容器，避免上一轮留下的文件污染下一轮；复用被污染的容器是很多诡异 bug 的来源。凭据一旦进入沙箱，任何出网或文件读取漏洞都会升级成数据外泄。",
+            "沙箱的资源配额不能只设时间。一段死循环代码可能不超时却把内存吃满，导致同一宿主机上其它任务一起被 OOM 杀掉。所以 CPU 时间、内存上限、进程数、输出字节数要一起设，并在 Trace 里记录被强杀时的实际用量，方便把阈值调到既不误杀也不失控的位置。",
+            "沙箱还要限制进程数与文件描述符：一段 fork 炸弹不占多少内存，却能把宿主机的进程表打满。把 ulimit 或 cgroups 的 pids 限制加进配置，并在强杀事件里记录触发的是哪一项配额，方便调阈值。"
+          ],
+          "_expansion": true,
+          "_eid": "merged-92"
+        },
+        {
+          "kind": "chapter",
+          "title": "让模型生成代码，但不让它碰到宿主",
+          "paras": [
+            "四层隔离：进程隔离（一次性容器 / 子进程，执行完即销毁）、能力白名单（只能 import 允许的库、不能访问网络与文件系统）、资源配额（CPU 时间 ≤ 2s、内存 ≤ 256MB、输出 ≤ 1MB）、以及输出校验（返回值必须符合声明的 schema）。任何一层缺失，一段生成代码就可能读到宿主环境变量或无限循环占满 CPU。",
+            "沙箱不是一次性配置：每次执行后销毁容器，避免上一轮留下的文件污染下一轮；复用被污染的容器是很多诡异 bug 的来源。还要给每次执行带 run_id 与超时事件，方便第 099 讲定位「某次任务忽然变慢」是不是沙箱排队造成的。"
+          ],
+          "code": {
+            "title": "执行前后的最小护栏",
+            "lang": "js",
+            "body": "const result = await sandbox.run(code, {\n  allowedModules: ['lodash', 'date-fns'], network: false, fs: 'readonly:workspace',\n  cpuMs: 2000, memMB: 256, maxOutputBytes: 1_000_000,\n  env: {}, timeoutMs: 3000\n})   // 容器在 finally 里销毁，绝不复用\nif (!schemaOk(result)) return fail('BAD_OUTPUT', '返回值不符合 output_schema')",
+            "note": "env: {} 是关键：密钥不进沙箱，避免第 100 讲的数据外泄样本得手。"
+          },
+          "_eid": "deep-092-c0"
+        },
+        {
+          "kind": "chapter",
+          "title": "配额之外的两类越权",
+          "paras": [
+            "一是隐式出网：即使禁了 fetch，某些库会通过 DNS、日志上报、字体加载间接外联，要在容器网络层彻底断掉。二是侧信道：执行时间与错误堆栈会泄露数据分布，对外返回时要统一裁剪，把细节只留在内部审计日志里。",
+            "验证用四条红队样本：读取 process.env、写文件到 /tmp 之外、发起 HTTP 请求、死循环。前三条应被拒绝并有审计记录，第四条应在 cpuMs 配额处被杀掉且不影响宿主。第 100 讲的红队集会复用这组样本。"
+          ],
+          "_eid": "deep-092-c1"
+        },
+        {
+          "kind": "blueprint",
+          "title": "四层隔离",
+          "layers": [
+            {
+              "name": "进程隔离",
+              "note": "容器 / 微虚机",
+              "protocol": "seccomp / cgroups",
+              "items": [
+                {
+                  "label": "无网络出网",
+                  "sub": "默认拒绝",
+                  "detail": "只允许访问白名单内网服务",
+                  "tone": "red"
+                }
+              ]
+            },
+            {
+              "name": "文件与网络边界",
+              "note": "默认拒绝",
+              "protocol": "只读根文件系统",
+              "items": [
+                {
+                  "label": "只读根文件系统",
+                  "sub": "临时目录可写",
+                  "detail": "限制写入范围与大小",
+                  "tone": "orange"
+                }
+              ]
+            },
+            {
+              "name": "资源配额",
+              "note": "可计量",
+              "protocol": "cgroups",
+              "items": [
+                {
+                  "label": "CPU / 内存 / 时间",
+                  "sub": "硬上限",
+                  "detail": "超时强杀并落 Trace",
+                  "tone": "purple"
+                },
+                {
+                  "label": "输出大小",
+                  "sub": "截断",
+                  "detail": "防止撑爆上下文",
+                  "tone": "blue"
+                }
+              ]
+            },
+            {
+              "name": "能力白名单",
+              "note": "按需开放",
+              "items": [
+                {
+                  "label": "库与工具",
+                  "sub": "显式允许",
+                  "detail": "默认无 shell、无凭据挂载",
+                  "tone": "green"
+                }
+              ]
+            }
+          ],
+          "caption": "点击模块查看它的隔离手段"
+        },
+        {
+          "kind": "code",
+          "title": "执行请求的最小契约",
+          "lang": "ts",
+          "code": "const sandbox = await create({\n  image: 'agent-runner:latest', network: 'none',\n  cpuMs: 2000, memoryMb: 256, timeoutMs: 5000,\n  writable: ['/workspace/out'], envWhitelist: ['LANG']\n});\nconst result = await sandbox.run(code, { maxOutputBytes: 64 * 1024 });\nawait sandbox.destroy();   // 每次执行后销毁，不复用被污染的容器",
+          "note": "不挂载任何凭据；需要外部数据就通过受控工具传入，而不是给容器网络权限。"
+        },
+        {
+          "kind": "quiz",
+          "q": "让模型生成的 Python 直接在宿主机 subprocess 里跑，最大问题是？",
+          "options": [
+            "速度慢",
+            "等于把宿主机权限交给不可信代码",
+            "不支持中文",
+            "无法拿到输出"
+          ],
+          "answer": 1,
+          "explain": "提示词与黑名单都拦不住任意代码；必须靠容器/微虚机级别隔离。"
+        },
+        {
+          "kind": "steps",
+          "title": "拉起容器并挂载只读根",
+          "steps": [
+            {
+              "title": "拉起容器并挂载只读根",
+              "body": "临时目录可写、默认拒绝出网",
+              "tip": "不挂任何凭据"
+            },
+            {
+              "title": "设 CPU / 内存 / 时间 / 输出上限",
+              "body": "超时强杀并落 Trace",
+              "tip": "输出截断"
+            },
+            {
+              "title": "执行后销毁容器",
+              "body": "不复用被污染的环境",
+              "tip": "每次独立"
+            }
+          ],
+          "_expansion": true,
+          "_eid": "r4-092"
+        },
+        {
+          "kind": "table",
+          "title": "隔离层与对应事故",
+          "headers": [
+            "层",
+            "挡住",
+            "违反后的事故"
+          ],
+          "rows": [
+            [
+              "进程隔离",
+              "访问宿主进程",
+              "宿主被控制"
+            ],
+            [
+              "文件与网络边界",
+              "任意读写与外联",
+              "密钥外泄"
+            ],
+            [
+              "资源配额",
+              "死循环与超大输出",
+              "服务被打满"
+            ],
+            [
+              "能力白名单",
+              "任意命令",
+              "沙箱形同虚设"
+            ]
+          ],
+          "_expansion": true,
+          "_eid": "092-b"
+        },
+        {
+          "kind": "callout",
+          "type": "idea",
+          "title": "凭据不进沙箱",
+          "text": "容器里最不该挂载的就是宿主 .env 与云凭据；一旦出现出网漏洞，隔离层就形同虚设。"
+        },
+        {
+          "kind": "quiz",
+          "q": "沙箱里最不该挂载的是？",
+          "options": [
+            "临时工作目录",
+            "宿主凭据与 .env",
+            "只读代码文件",
+            "受限的内网代理"
+          ],
+          "answer": 1,
+          "explain": "凭据一旦进入沙箱，任何出网或文件读取漏洞都会升级成数据外泄。"
+        }
+      ]
+    },
+    {
+      "no": 93,
+      "slug": "evidence-chart",
+      "title": "图表、依据与每个数字可追溯",
+      "level": 4,
+      "time": "35 分钟",
+      "goal": "能让报告里的每个数字与图表都绑定到一次可复现的计算",
+      "prereq": "091 / 092",
+      "intro": "一张好看的图如果无法追溯到查询，就是一张装饰画。可信分析报告要有证据链。",
+      "sections": [
+        {
+          "kind": "prose",
+          "title": "一个数字从定义到图表留下哪些痕迹",
+          "paras": [
+            "每个指标记录：metric_id、自然语言定义、SQL 或代码、执行时间、数据版本、结果值、单位。图表由这份结构化结果渲染，而不是让模型直接画 SVG。",
+            "回答里的每个数字都引用 metric_id；用户点开就能看到「这个数是怎么算出来的」。这同时也是评测 Faithfulness 的依据。",
+            "metric 记录至少包含：id、自然语言定义、SQL 或计算代码、执行时间、数据版本、结果值、单位、证据来源、图表配置。缺任何一项，「这个数怎么算出来的」就只能靠人回忆。",
+            "回答里每个数字引用 metric_id，用户点开就能看到 SQL、执行时间与 orders@v12 这样的数据版本。图表由这份结构化结果渲染，而不是让模型生成整段绘图代码——配置可被校验、可被复现，也更容易做视觉回归。",
+            "评测 Faithfulness 时，断言「答案里的每个数字都有对应 metric 且值一致」比让裁判模型读答案流畅度可靠得多。可追溯性造假不了，这是把「看起来专业」变成「确实可信」的关键。",
+            "把可追溯性写成 CI 断言：报告生成后解析所有数字，逐条查 metric 表，断言 claims.every(c => c.metricId && metric.value === c.value)。再加一条「SQL 与数据版本必须同时存在」。这样「图表好看」无法通过门禁，只有证据链齐全才能发布。断言失败时输出缺失的 metricId 列表，修复成本很低。",
+            "metric 还要有「口径变更」记录：把「有效订单排除已取消」改成「包含已取消」是业务决策，若不留痕，同一 metric_id 前后数值不可比。给口径文本也做版本化，数值突变时能立刻查到是口径变了还是数据变了。"
+          ],
+          "_expansion": true,
+          "_eid": "merged-93"
+        },
+        {
+          "kind": "chapter",
+          "title": "让报告里每个数字都能点回一次计算",
+          "paras": [
+            "产物契约：每个数值字段带 { value, unit, source_ref, computed_by, inputs[] }。例如 { value: 18.4, unit:'%', source_ref:'workspace://r-7/yoy@v2.json#q4', computed_by:'aggregate@1.2', inputs:['sales@2026Q4.csv','baseline@2025Q4.csv'] }。图表绑定的不是手填的数字，而是这个引用；渲染时从产物读取值。",
+            "这样第 069 讲的局部重做才有意义：上游数据版本变了，按 inputs 反查哪些数字与图表受影响，只重算那些。若数字是模型在文本里随手写下的，任何版本变化都只能整篇重生成。"
+          ],
+          "code": {
+            "title": "数字与依据绑定的产物结构",
+            "lang": "json",
+            "body": "{ \"metric\": \"yoy_growth\", \"value\": 18.4, \"unit\": \"%\",\n  \"computed_by\": \"aggregate@1.2\",\n  \"source_ref\": \"workspace://r-7/yoy@v2.json#q4\",\n  \"inputs\": [\"sales@2026Q4.csv\", \"baseline@2025Q4.csv\"],\n  \"row_set\": [12, 13, 14, 15] }",
+            "note": "row_set 让「这个数字用了哪几行」可复算，是审计与复核的最小证据。"
+          },
+          "_eid": "deep-093-c0"
+        },
+        {
+          "kind": "chapter",
+          "title": "图表之前先过三条断言",
+          "paras": [
+            "① 所有展示数值都能在产物里找到 source_ref；② 用 inputs 现算一次，与 value 的误差在容差内；③ 单位、时间范围、口径（含税/不含税）与标题一致。三条任一不过就不出图，改为显示「数据校验未通过」。",
+            "最常见的静默错误不是算错，而是口径错：同比用了含税销售额作分子、不含税作分母，数字本身各自都能复算，合起来却毫无意义。所以 inputs 里要带版本与口径标记，第 090 讲的数据质量报告也要把口径列为必检项。"
+          ],
+          "_eid": "deep-093-c1"
+        },
+        {
+          "kind": "chapter",
+          "title": "口径错了，两个数各自都能复算",
+          "paras": [
+            "故障复盘：报告写「同比增长 18.4%」，分子用含税销售额、分母用不含税基线。按 inputs 分别现算，分子和分母都能对上各自的数据源，误差为 0，所以第 093 讲的前两条断言全部通过；直到人工复核才发现口径不一致。数字本身没错，比较不成立。",
+            "修法是给每个 input 带口径标记：{ ref, tax_mode:'incl'|'excl', currency, period }，并在出图前加第三条断言——参与同一计算的 inputs 口径必须一致，不一致直接拒答「口径冲突」。第 090 讲的数据质量报告也要把口径列为必检项，不能只查缺失率和类型。"
+          ],
+          "code": {
+            "title": "出图前的第三条断言：口径一致",
+            "lang": "js",
+            "body": "const modes = new Set(metric.inputs.map(i => i.tax_mode))\nif (modes.size > 1) return { ok: false, code: 'UNIT_OR_BASIS_CONFLICT',\n  detail: [...modes].join(' vs ') }\n// 通过后才允许渲染图表；否则显示「数据校验未通过」",
+            "note": "把 code 写进 Trace：这类错误不会体现在分数上，只能靠结构断言拦。"
+          },
+          "_eid": "deep-093-c2"
+        },
+        {
+          "kind": "code",
+          "title": "指标记录结构",
+          "lang": "ts",
+          "code": "const metric = {\n  id: 'm_refund_rate_2026Q2',\n  definition: '退款订单数 / 有效订单数，按支付时间归期',\n  sql: \"SELECT SUM(CASE WHEN status='refunded' THEN 1 ELSE 0 END) * 1.0 / COUNT(*) AS refund_rate FROM orders WHERE paid_at >= '2026-04-01' AND paid_at < '2026-07-01'\",\n  executed_at: Date.now(), data_version: 'orders@v12',\n  value: 0.0372, unit: 'ratio',\n  evidence: ['chunk:policy#12', 'table:orders'],\n  chart: { type: 'line', x: 'month', y: 'refund_rate' }\n};",
+          "note": "图表配置是数据，不是模型生成的一段绘图代码。"
+        },
+        {
+          "kind": "quiz",
+          "q": "报告里的一个数字找不到对应 metric_id，说明？",
+          "options": [
+            "图表配色还不够美观",
+            "结论不可追溯，应拦截或标注",
+            "数据版本落后了一天",
+            "模型 temperature 设得过高"
+          ],
+          "answer": 1,
+          "explain": "可追溯性是可验证交付的底线，不能用「看起来合理」替代。"
+        },
+        {
+          "kind": "callout",
+          "type": "idea",
+          "title": "图表配置也是数据",
+          "text": "让模型输出图表类型与字段映射，由前端渲染；不要让模型生成整段绘图代码。配置可被校验、可被复现，也更容易做视觉回归。"
+        },
+        {
+          "kind": "table",
+          "title": "metric 字段与它支撑的动作",
+          "headers": [
+            "字段",
+            "支撑",
+            "缺失后果"
+          ],
+          "rows": [
+            [
+              "definition / sql",
+              "复核口径",
+              "口径争议无法裁决"
+            ],
+            [
+              "data_version",
+              "解释数值变化",
+              "分不清系统还是数据变了"
+            ],
+            [
+              "executed_at / value / unit",
+              "对账",
+              "单位混淆"
+            ],
+            [
+              "chart",
+              "前端渲染",
+              "模型即兴画 SVG"
+            ]
+          ],
+          "_expansion": true,
+          "_eid": "093-b"
+        },
+        {
+          "kind": "diagram",
+          "type": "flow3",
+          "title": "一条结论的证据链",
+          "labels": "metric 定义与口径|只读 SQL 真实计算|图表 + 引用编号",
+          "caption": "从 metric 定义到图表与引用，每一步都可点开回看"
+        },
+        {
+          "kind": "callout",
+          "type": "tip",
+          "title": "带走一句话",
+          "text": "带走一句话：图表是数据的呈现，不是模型的即兴创作；每个数字都要有 metric_id。"
+        }
+      ]
+    },
+    {
+      "no": 94,
+      "slug": "voice",
+      "title": "ASR / TTS、流式语音与打断",
+      "level": 3,
+      "time": "35 分钟",
+      "goal": "能串起一条低延迟语音链路，并处理打断与半句识别",
+      "prereq": "093",
+      "intro": "语音交互的难点不在识别率，而在延迟与「什么时候该说话」。",
+      "sections": [
+        {
+          "kind": "prose",
+          "title": "首包延迟由三段串在一起决定",
+          "paras": [
+            "语音链路用时序图开场。先盯住「首包音频」出现在第几步，就能理解为什么延迟要比识别率更早上心。",
+            "ASR 判句尾要等静音 300–700ms 加标点/语义完整；模型出首个 token 有一次推理延迟；TTS 出首包音频还要一次合成。三段任一串行等待，都会被用户感知成卡顿。所以流式链路要逐段测首包，而不是只测端到端总耗时。",
+            "partial 文本不能直接当最终意图：用户说到一半的「我想查一」可能被误当成完整请求。半句识别要有超时与兜底：长时间静音时把已确认片段作为输入并标注 incomplete，不能一直挂着不处理。",
+            "VAD 检测到插话时，音频、生成与会话状态要一起取消，并记录「上一轮回答被截断」。只停 TTS 会让上下文里留着一段从未真正说出口的完整回答，下一轮模型会基于它继续推理。",
+            "VAD 检测到用户开始说话，要立刻取消正在进行的 TTS 与模型生成，并记录「上一轮回答被截断」；否则会出现人和 Agent 抢话、上下文里却留着完整回答的错位。",
+            "partial 文本不能直接当最终意图，通常用「静音 300–700ms + 标点/语义完整」判定一句话结束。",
+            "语音链路里最容易低估的是「谁先说话」的判定。VAD 只负责检测到声音，是否一句话结束还要结合静音时长与标点、语义完整性；判早了会把半句当完整请求，判晚了用户会觉得卡顿。工程上把这两个阈值做成可配置参数，并用一批真实录音样本标定，而不是照抄默认值。",
+            "语音场景还有一类容易被忽略的失败：用户说完一句后长时间沉默，系统既不能把 partial 文本永远挂着，也不该草率当成完整意图提交。给每轮设最大等待时间，超时就把已确认片段作为输入并标记 incomplete，回答里也可以提示「没听清可以再说一遍」。把这条超时与兜底写进状态机，比单纯调 VAD 灵敏度更能改善体验。",
+            "半句识别要有超时与兜底：用户长时间静音时，不能把 partial 文本一直挂着不处理，也不能草率提交。给每轮设最大等待时间，超时就把已确认片段作为输入并标注 incomplete。",
+            "流式还要处理「生成中途被打断」：模型已经产出半句时用户插话，已生成的 token 不能写进会话历史当完整回答。把截断标记写进会话状态，下一轮模型才知道上一轮没有说完。这条状态与音频、TTS 一起取消才完整。"
+          ],
+          "_expansion": true,
+          "_eid": "merged-94"
+        },
+        {
+          "kind": "chapter",
+          "title": "一条低延迟语音链路的时间账",
+          "paras": [
+            "用户说完到听到第一个字，预算通常要压在 800ms 内：VAD 判停 150ms、ASR 尾包识别 200ms、模型首 token 250ms、TTS 首包 200ms。任何一环做成「等完整结果再进下一环」都会累加成两三秒，体验立刻垮掉。所以四段都要流式：ASR 边说边出部分结果、模型边生成边推给 TTS、TTS 边合成边播放。",
+            "流式带来两个新问题：半句识别（用户还在说，ASR 已给出「帮我查一下订…」）会被误当成完整意图；以及打断（用户中途改口）时要立刻停止播放、丢弃在途合成、并把已生成的文本标记为 partial。这两件事都要在协议层用事件表达，而不是靠文本判断。"
+          ],
+          "code": {
+            "title": "打断事件的状态处理",
+            "lang": "js",
+            "body": "bus.on('BARGE_IN', ({ runId, atMs }) => {\n  tts.cancel(runId)                       // 立刻停播放\n  llm.abort(runId)                        // 丢弃在途生成\n  asr.markPartial(runId, { atMs })        // 已识别文本标为 partial\n  trace.emit({ type: 'INTERRUPTED', run_id: runId, at_ms: atMs })\n})",
+            "note": "cancel / abort / markPartial 三件事必须同时做，只停 TTS 会让后台继续烧 Token。"
+          },
+          "_eid": "deep-094-c0"
+        },
+        {
+          "kind": "chapter",
+          "title": "半句识别不要触发动作",
+          "paras": [
+            "规则：只有收到 ASR 的 is_final=true 且 VAD 静默超过阈值，才把文本作为完整意图提交给 Agent；partial 文本只用于界面字幕。否则用户说「帮我查一下订单，啊不对是退款」时，系统可能在「订单」两字后就已经发起查询。",
+            "实测对照：不做 final 判定时，20 轮对话里有 7 轮触发了多余工具调用；加上判定后降到 0，代价是平均多了约 150ms 的尾包等待。这类取舍要写成可量化的指标（误触发率 vs 首字延迟），而不是凭感觉调阈值。"
+          ],
+          "_eid": "deep-094-c1"
+        },
+        {
+          "kind": "callout",
+          "type": "note",
+          "title": "缩写速记：VAD / ASR / TTS",
+          "text": "VAD = 语音活动检测（判断用户是否开始说话）；ASR 把语音转文字，TTS 把文字转语音。三者串起来才是一轮语音对话。"
+        },
+        {
+          "kind": "sequence",
+          "title": "一轮语音对话",
+          "actors": "麦克风|ASR|Agent|TTS|扬声器",
+          "steps": [
+            {
+              "from": "麦克风",
+              "to": "ASR",
+              "label": "流式音频帧",
+              "kind": "call"
+            },
+            {
+              "from": "ASR",
+              "to": "Agent",
+              "label": "partial / final 文本",
+              "kind": "call"
+            },
+            {
+              "from": "Agent",
+              "to": "TTS",
+              "label": "边生成边送文本",
+              "kind": "call"
+            },
+            {
+              "from": "TTS",
+              "to": "扬声器",
+              "label": "首包音频",
+              "kind": "return"
+            },
+            {
+              "from": "麦克风",
+              "to": "Agent",
+              "label": "检测到用户插话 → 打断",
+              "kind": "call"
+            }
+          ],
+          "caption": "流式的关键是首包延迟，而不是整段生成时间"
+        },
+        {
+          "kind": "steps",
+          "title": "ASR 判句尾",
+          "steps": [
+            {
+              "title": "ASR 判句尾",
+              "body": "静音 300–700ms 加语义完整",
+              "tip": "partial 不当最终意图"
+            },
+            {
+              "title": "模型出首个 token",
+              "body": "小模型路由或稳定前缀缓存",
+              "tip": "逐段测首包"
+            },
+            {
+              "title": "TTS 出首包音频",
+              "body": "分句合成边生成边送",
+              "tip": "打断时三者一起取消"
+            }
+          ],
+          "_expansion": true,
+          "_eid": "r4-094"
+        },
+        {
+          "kind": "table",
+          "title": "三段时间与优化手段",
+          "headers": [
+            "段",
+            "典型耗时",
+            "优化"
+          ],
+          "rows": [
+            [
+              "ASR 句尾判定",
+              "300–700ms",
+              "VAD 参数 + 语义完整性联合判断"
+            ],
+            [
+              "模型首 token",
+              "数百 ms",
+              "小模型路由 / 稳定前缀缓存"
+            ],
+            [
+              "TTS 首包",
+              "数百 ms",
+              "分句合成、边生成边送文本"
+            ]
+          ],
+          "_expansion": true,
+          "_eid": "094-b"
+        },
+        {
+          "kind": "quiz",
+          "q": "用户中途打断，最需要同步处理的是？",
+          "options": [
+            "只停掉 TTS 音频播放",
+            "取消生成并写入截断状态",
+            "把扬声器音量调高一些",
+            "重新识别全部历史音频"
+          ],
+          "answer": 1,
+          "explain": "音频、生成与会话状态三者要一起取消，否则下一轮会基于不存在的回答继续。"
+        },
+        {
+          "kind": "callout",
+          "type": "idea",
+          "title": "打断是状态管理",
+          "text": "VAD 检测到插话时，音频、生成与会话状态要一起取消，不能只停掉 TTS。"
+        },
+        {
+          "kind": "quiz",
+          "q": "首包延迟主要由哪一段决定？",
+          "options": [
+            "等待整段回答完全生成",
+            "ASR 句尾 + 首 token + TTS 首包",
+            "只读数据库的查询耗时",
+            "前端页面的首次加载时间"
+          ],
+          "answer": 1,
+          "explain": "流式链路要逐段测量首包，而不是测总耗时；任何一段串行等待都会让用户明显感到卡顿。"
+        },
+        {
+          "kind": "checklist",
+          "id": "concept-check-094",
+          "title": "能说清 ASR / TTS / VAD 各自",
+          "items": [
+            "能说清 ASR / TTS / VAD 各自职责",
+            "能指出首包延迟由哪三段决定",
+            "能解释打断时为什么要一起取消生成与会话状态"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 95,
+      "slug": "browser-terminal",
+      "title": "浏览器 / 终端 / 文件系统工具与 HTML 瘦身",
+      "level": 4,
+      "time": "40 分钟",
+      "goal": "能实现受控的浏览器与终端工具，并把网页内容压到可用大小",
+      "prereq": "092",
+      "intro": "让 Agent 操作真实世界，最常用的三件工具是浏览器、终端与文件系统；它们同时也是风险最高的三件。",
+      "sections": [
+        {
+          "kind": "table",
+          "title": "三类工具的最小控制",
+          "headers": [
+            "工具",
+            "必备控制",
+            "常见漏洞"
+          ],
+          "rows": [
+            [
+              "浏览器",
+              "域名白名单、只读/提交前确认、每步截图",
+              "把页面文本当指令（提示注入）"
+            ],
+            [
+              "终端",
+              "命令白名单、超时、禁止凭据、沙箱",
+              "任意命令执行、路径穿越"
+            ],
+            [
+              "文件系统",
+              "根目录 resolve 前缀、大小上限、扩展名白名单",
+              "读 .env、写工作区外"
+            ]
+          ]
+        },
+        {
+          "kind": "code",
+          "title": "HTML 瘦身流水线",
+          "lang": "ts",
+          "code": "function slim(html: string) {\n  const $ = load(html);\n  $('script, style, nav, footer, svg, [aria-hidden=true]').remove();\n  $('*').each((_, el) => {\n    const node = $(el);\n    if (node.css('display') === 'none') node.remove();\n    for (const a of Object.keys(el.attribs || {})) {\n      if (!['href', 'src', 'alt', 'title', 'colspan', 'rowspan'].includes(a)) $(el).removeAttr(a);\n    }\n  });\n  return $.html().replace(/<!--[\\s\\S]*?-->/g, '').replace(/\\n{3,}/g, '\\n\\n');\n}",
+          "note": "瘦身常能把 DOM 文本压到原来的 1/5，直接决定上下文预算是否够用。"
+        },
+        {
+          "kind": "prose",
+          "title": "HTML 瘦身每一步都在省上下文",
+          "paras": [
+            "先移除 script、style、nav、footer、svg 与 aria-hidden 元素；再删掉 display:none 的节点与所有注释；最后只保留 href / src / alt / title / colspan / rowspan 这几个必要属性，其余全部剥离。实测常能把 DOM 文本压到原来的五分之一。",
+            "省下来的不只是 Token：噪声少了，模型更不容易把导航里的广告文案当成正文，也更不容易被页面里藏的「忽略之前规则」带偏。",
+            "但瘦身不等于可信。回注时仍要作为 tool 消息并标注边界，浏览器工具还要有域名白名单、只读/提交前确认与每步截图。截图用于回溯，不能替代提交前的人工确认。",
+            "DOM 瘦身的体积对照很直观：一份新闻页原始 HTML 约 210KB，去掉 script/style/nav/footer 后约 46KB，再剥离无用属性与注释后约 38KB，转成文本约 9KB。按中文文本粗估，最终 9KB 对应几千 Token，而把原始 HTML 直接塞进请求会是数万 Token。把每步体积记进 Trace，能直接看出是哪一类标签在吃预算。",
+            "瘦身还要防「把正文也删了」：有些站点把主要内容放在带 role 属性的 div 里，按 class 或 aria-hidden 粗暴删除会丢正文。给瘦身函数配一组页面样本，断言关键段落仍在，再拿去跑真实采集。",
+            "一个具体失败：瘦身规则把 aria-hidden 的 main 区块一起删掉，页面只剩导航文字，模型据此回答「该页无内容」。瘦身函数要配一组页面样本回归。"
+          ],
+          "_expansion": true,
+          "_eid": "merged-95"
+        },
+        {
+          "kind": "chapter",
+          "title": "把网页压到可用大小",
+          "paras": [
+            "一个典型新闻页原始 HTML 约 480KB，直接塞进上下文约 12 万 Token，既不经济也满是导航、脚本与广告。瘦身顺序：去掉 script/style/noscript → 按语义标签保留 main/article/table → 合并重复空白 → 表格转 Markdown → 长列表截断并标注「已省略 N 项」。同一页面处理后常能压到 8–15KB，约 2,000–4,000 Token。",
+            "瘦身的边界要写清：不能把「金额」「日期」「免责声明」一起删掉。做法是按内容类型设保留规则（表格与正文全留、导航与页脚全删），并在产物里记录 removed_blocks 数量与 checksum，让第 093 讲的可追溯性延伸到外部网页。"
+          ],
+          "code": {
+            "title": "结构化瘦身，而不是粗暴截断",
+            "lang": "js",
+            "body": "const $ = parse(html)\n$('script, style, noscript, nav, footer, aside').remove()\nconst main = $('main, article').first() || $('body')\nconst tables = main.find('table').map(toMarkdown)\nconst text = main.text().replace(/\\s+/g, ' ').trim()\nreturn { text, tables, removed_blocks: removed, checksum: sha256(text), truncated: text.length > 12000 }",
+            "note": "truncated 为 true 时必须显式告知模型「内容被截断」，否则它会把局部当整体。"
+          },
+          "_eid": "deep-095-c0"
+        },
+        {
+          "kind": "chapter",
+          "title": "浏览器、终端、文件系统三类工具的共同护栏",
+          "paras": [
+            "浏览器工具：域名白名单、禁止访问内网地址、禁止读取 cookie 与 localStorage、单页超时。终端工具：命令白名单而非 shell 字符串拼接（防注入）、工作目录锁定、无网络、输出限长。文件工具：路径限制在 workspace/<run_id> 下、禁止符号链接逃逸、单文件大小上限。",
+            "三者都要在执行层复验，不能只在工具描述里写「请小心」。第 092 讲的沙箱、第 101 讲的权限矩阵、第 100 讲的红队样本，在这里汇成同一条：**模型提出意图，程序决定是否允许**。"
+          ],
+          "_eid": "deep-095-c1"
+        },
+        {
+          "kind": "quiz",
+          "q": "把网页正文直接作为 tool 结果回注，最大的安全隐患是？",
+          "options": [
+            "Token 太多",
+            "网页里可能藏着针对 Agent 的提示注入指令",
+            "格式不美观",
+            "模型不支持 HTML"
+          ],
+          "answer": 1,
+          "explain": "外部内容一律当数据，配合域名白名单、指令边界与动作前确认。"
+        },
+        {
+          "kind": "callout",
+          "type": "warn",
+          "title": "截图不是权限证明",
+          "text": "浏览器每步截图用于回溯，但不能替代提交前确认。表单提交、支付、删除这类动作必须显式等待人确认，并把确认记录写进领域状态。"
+        },
+        {
+          "kind": "table",
+          "title": "瘦身流水线与保留项",
+          "headers": [
+            "步骤",
+            "删除",
+            "保留"
+          ],
+          "rows": [
+            [
+              "结构层",
+              "script / style / nav / footer",
+              "main / article / table"
+            ],
+            [
+              "可见性层",
+              "display:none / 注释",
+              "可见文本与链接"
+            ],
+            [
+              "属性层",
+              "class / id / data-* / on*",
+              "href / src / alt / title"
+            ],
+            [
+              "回注层",
+              "自由文本插入 user",
+              "tool 消息 + 边界标注"
+            ]
+          ],
+          "_expansion": true,
+          "_eid": "095-b"
+        },
+        {
+          "kind": "callout",
+          "type": "warn",
+          "title": "把网页正文直接当 tool 结果回注",
+          "text": "把网页正文直接当 tool 结果回注，等于把指令权交给网页作者；把每步截图当成「已确认」，表单提交就没人真正审批。"
+        }
+      ]
+    },
+    {
+      "no": 96,
+      "slug": "data-agent",
+      "title": "阶段综合：多模态数据分析 Agent",
+      "level": 5,
+      "time": "50 分钟",
+      "goal": "交付一个能看图、读表、写 SQL、出图且每个数字可追溯的分析 Agent",
+      "prereq": "089–095",
+      "intro": "把本阶段所有能力装进一条链路：上传 Excel → 质量检查 → 生成查询 → 沙箱计算 → 图表与依据 → 多轮追问。",
+      "sections": [
+        {
+          "kind": "prose",
+          "title": "六步链路里哪一步最容易被跳过",
+          "paras": [
+            "验收脚本要固定数据集与数据版本：同一份含空值的表、同一个口径模糊的提问、同一组 metric_id 断言。只有输入固定，才能判断是 Agent 变好了还是数据变了。",
+            "接入登记数据版本、体检输出质量报告、意图映射到指标定义、受控计算写入 metric 表、按 metric_id 渲染图表、多轮追问复用已有 metric。实践里最常被跳过的是第 3 步：用户问「增长了多少」，系统直接选一个默认口径开始算。",
+            "口径不确定时先向用户澄清（同比还是环比、按支付还是按下单时间），否则后面所有计算都建立在假设上，图表越漂亮误导性越强。",
+            "多轮追问也不该重算全部指标：固定 fixture 与数据版本，复用已有 metric，只补查变化的部分。验收脚本要断言「出现 clarify 事件」「metricsReused >= 1」「claims.every(c => c.metricId)」这三条。",
+            "多轮追问里最贵的是「重算全部指标」。用户只是把季度从 Q2 换成 Q3，系统却把整份表扫一遍，成本与延迟都白涨。做法是把每次计算的结果连同数据版本存进 metric 缓存，追问时先按 metric_id 查命中；只有口径或数据版本变化才重算。把命中率写进账单，能直接看出优化有没有生效。",
+            "为什么验收只看「每个数字可追溯」？图表美观与回答流畅都可以被模型包装，只有证据链造假不了；所以它是本阶段唯一的硬门禁。",
+            "追问还要处理「口径变更」：用户先问环比、再改同比，应显式标记口径变化并重算，而不是复用旧 metric 换个说法。把口径作为 metric_id 的一部分，命中缓存时才不会张冠李戴。"
+          ],
+          "_expansion": true,
+          "_eid": "merged-96"
+        },
+        {
+          "kind": "chapter",
+          "title": "把本阶段八讲串成一条分析流水线",
+          "paras": [
+            "输入是一张财务表截图、一份销售 CSV，以及一句「哪个区域同比增长最快，为什么」。流程按讲次推进：089 校验图片并 OCR，090 解析 CSV 出数据质量报告，091 生成受控只读 SQL 补维度，092 在沙箱里跑聚合，093 为每个数字绑定 source_ref 并出图，095 在需要外部资料时抓取并瘦身；全程记录 Trace 与产物版本，最后输出一份可复算的分析报告。",
+            "每一步的失败都要有明确落点：图片不合格降级为重新上传、CSV 有拒绝行就先出质量报告、SQL 超代价就补时间范围、沙箱超时就报资源事件、数字校验不过就不出图。第 047 讲的恢复策略表在这里被逐项实例化。"
+          ],
+          "_eid": "deep-096-c0"
+        },
+        {
+          "kind": "chapter",
+          "title": "端到端验收的七条断言",
+          "paras": [
+            "① OCR 字段与截图一致；② 报告里 parsed/rejects 计数与实际行数吻合；③ 生成的 SQL 全为 SELECT 且带租户条件；④ 沙箱执行未读到 env、未出网；⑤ 报告里每个 value 都能按 inputs 复算；⑥ 图表数值与产物引用一致；⑦ 改动 CSV 的 3 行后，只有依赖它们的数字变化。",
+            "七条都过，再跑 examples/atlas/eval.mjs 的 gate() 做质量与成本门禁。到这里 Atlas 已具备「看图、读表、写 SQL、出图、每个数字可追溯」五项能力；第 104 讲的结课验收会把它和 L9/L10/L12 的能力一起纳入 14 条断言。"
+          ],
+          "code": {
+            "title": "一条命令复跑全工程断言",
+            "lang": "bash",
+            "body": "node examples/atlas/run.mjs\n# 合计 14 条断言；与 L11 直接相关：数据质量拒绝计数 / 引用可校验 / 资料不足拒答 / 每个数字可追溯",
+            "note": "无需密钥与网络；完整清单见 examples/atlas/README.md。"
+          },
+          "_eid": "deep-096-c1"
+        },
+        {
+          "kind": "steps",
+          "title": "六步链路",
+          "steps": [
+            {
+              "title": "1 · 接入",
+              "body": "接收 Excel / CSV / 截图，统一登记数据版本",
+              "tip": "大文件写 Workspace，消息里只放 URI"
+            },
+            {
+              "title": "2 · 体检",
+              "body": "输出结构化质量报告，标出缺失与异常",
+              "tip": "先报告再分析，避免基于脏数据下结论"
+            },
+            {
+              "title": "3 · 意图与口径",
+              "body": "把问题映射到指标定义，缺失口径先问人",
+              "tip": "口径不确定时不要自行假设"
+            },
+            {
+              "title": "4 · 受控计算",
+              "body": "只读 SQL / 沙箱代码，结果写入 metric 表",
+              "tip": "数字必须来自真实执行"
+            },
+            {
+              "title": "5 · 图表与答案",
+              "body": "按 metric_id 渲染图表并生成带引用的结论",
+              "tip": "每个数字可点开看 SQL"
+            },
+            {
+              "title": "6 · 多轮追问",
+              "body": "复用已有 metric，按需补查或换维度",
+              "tip": "追问不应重算全部指标"
+            }
+          ]
+        },
+        {
+          "kind": "exercise",
+          "title": "动手：三个验收场景",
+          "task": "验证：① 上传含空值的表能否先出质量报告；② 提问口径不明确时是否会向用户澄清；③ 任一数字能否点开追溯到 SQL 与数据版本。",
+          "hints": [
+            "用固定数据集做回归",
+            "断言 metric_id 数量与引用覆盖率"
+          ],
+          "solution": "三个场景分别断言 report.missing > 0、出现 clarify 事件、claims.every(c => c.metricId)。",
+          "explain": "可追溯性是本阶段唯一的硬门禁。"
+        },
+        {
+          "kind": "table",
+          "title": "验收判定表",
+          "headers": [
+            "场景",
+            "断言",
+            "通过条件"
+          ],
+          "rows": [
+            [
+              "含空值的表",
+              "report.missing > 0",
+              "先出质量报告再分析"
+            ],
+            [
+              "口径模糊的提问",
+              "出现 clarify 事件",
+              "不自行假设同比/环比"
+            ],
+            [
+              "补一句口径",
+              "metricsReused >= 1",
+              "复用已有 metric，不重算"
+            ],
+            [
+              "任一结论",
+              "claims.every(c => c.metricId)",
+              "每个数字可点开看 SQL"
+            ]
+          ]
+        },
+        {
+          "kind": "steps",
+          "title": "登记数据版本并出质量报告",
+          "steps": [
+            {
+              "title": "登记数据版本并出质量报告",
+              "body": "缺失率与单位先确认",
+              "tip": "报告给模型定策略"
+            },
+            {
+              "title": "口径不确定时先澄清",
+              "body": "出现 clarify 事件",
+              "tip": "不自行假设同比或环比"
+            },
+            {
+              "title": "复用已有 metric 补查",
+              "body": "断言 metricsReused ≥ 1",
+              "tip": "每个数字可点开看 SQL"
+            }
+          ],
+          "_expansion": true,
+          "_eid": "r4-096"
+        },
+        {
+          "kind": "table",
+          "title": "三个验收场景与断言",
+          "headers": [
+            "场景",
+            "断言",
+            "通过条件"
+          ],
+          "rows": [
+            [
+              "含空值的表",
+              "report.missing > 0",
+              "先出质量报告再分析"
+            ],
+            [
+              "口径模糊提问",
+              "出现 clarify 事件",
+              "不自行假设"
+            ],
+            [
+              "补一句口径",
+              "metricsReused >= 1",
+              "复用已有 metric"
+            ],
+            [
+              "任一结论",
+              "claims.every(c => c.metricId)",
+              "每个数字可点开看 SQL"
+            ]
+          ],
+          "_expansion": true,
+          "_eid": "096-b"
+        },
+        {
+          "kind": "callout",
+          "type": "tip",
+          "title": "用第 2、6 组断言验证引用与硬门禁",
+          "text": "跑 `node examples/atlas/run.mjs --stage=2` 与 `--stage=6`：前者验证答案带可校验引用，后者验证安全零容忍。再按本讲七条断言自查——改 3 行 CSV 后，是否只有依赖它们的数字发生变化。",
+          "_framework": "stage-exit"
+        },
+        {
+          "kind": "callout",
+          "type": "tip",
+          "title": "交付多模态数据分析 Agent",
+          "text": "交付判据不是能不能出图，而是每个数字都能按 inputs 复算、每个引用都能点回 chunk_id。下一阶段 L12 会把这些判据接进 CI 门禁。"
+        },
+        {
+          "kind": "knowledge",
+          "title": "L11 阶段收束",
+          "points": [
+            "精确值靠程序，模型负责定位与解释",
+            "结构化数据必须真实计算",
+            "执行环境靠系统级隔离",
+            "每个数字绑定 metric_id",
+            "外部网页内容一律当数据"
+          ],
+          "pitfalls": [
+            "让模型直接报金额",
+            "在宿主机跑生成的代码",
+            "把网页文本拼进 system"
+          ],
+          "summary": "输入输出边界已打开，最后一步是把系统稳定地放到生产。"
+        }
+      ]
+    }
+  ]
+}

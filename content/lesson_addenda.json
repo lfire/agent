@@ -1,0 +1,4 @@
+{
+  "_note": "历史补丁已按讲次合并并整理顺序到 content/lessons/L*.json；本文件保留空数组以兼容生成脚本，后续精修请直接改 lessons 数据。",
+  "addenda": []
+}

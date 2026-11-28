@@ -1,0 +1,311 @@
+{
+  "stage": "L0",
+  "items": [
+    {
+      "no": 1,
+      "chapters": [
+        {
+          "title": "读第一讲前，先认识四个反复出现的词",
+          "paras": [
+            "上面正文借用了几个后面才细讲的名词，这里先给最小解释，够读懂这一讲就行。messages 是发给模型的有序消息列表，每项带 role 与 content；tool 消息是其中 role 为 tool 的一项，用来把工具结果回注给模型；Trace 是本次运行留下的事件记录，能看到第几步调了什么工具；--stub 是用固定脚本代替真实模型的开关，所以不需要密钥与网络。它们分别在 007、019、042、006 讲展开。",
+            "现在只要记住一条：这四个词都指向同一件事，也就是「一次运行里发生过什么」被记录了下来。001 讲要判断的「有没有中间状态」，具体就体现在 messages 变长、Trace 里多出一条工具事件。看懂这一点，下面那条 node examples/starter/run.mjs --stub 的输出就能对上号，不需要先学完四讲再回来。"
+          ]
+        },
+        {
+          "title": "把「帮我查订单」跑成一条真实轨迹",
+          "paras": [
+            "光靠定义记不住闭环，直接跑一次。在仓库根目录执行 node examples/starter/run.mjs --stub，输出里会先打印「模式: stub（免密钥、固定脚本）」，然后出现 [步骤 1] 模型提出工具调用 → [步骤 2] 模型收束；事实校验：本次成功工具调用 1 次，最后是执行轨迹：#0 model.call、#0 tool.call echo ok、#1 model.call，以及 run_id 与累计 tokens。这五行就是判别 Agent 的证据链：模型调用过、工具真的执行了、结果被回注、模型据此改变了下一步动作。",
+            "对照着改一个变量：把 stub 换成一段只返回文本的模型（把 SCRIPTS.normal 的第一条 tool_calls 改成空数组），轨迹里就只剩两条 model.call，没有 tool.call，事实校验变成 0 次。页面输出可能仍旧是一句通顺的「订单已发货」，但没有任何证据支撑——这正是 001 讲说的「Chatbot 套了个工具壳」。判断时看 trace.events，不看最终那句话。"
+          ],
+          "code": {
+            "title": "从轨迹里判定「结果有没有改变决策」",
+            "lang": "js",
+            "body": "const ok = trace.events.filter(e => e.type === 'tool.call' && e.status === 'ok')\nconst modelCalls = trace.events.filter(e => e.type === 'model.call')\n// 闭环的最低门槛：至少一次成功工具事件，且其后还有一次模型调用\nconst closedLoop = ok.length > 0 && modelCalls.length > ok.length\nconsole.log({ ok: ok.length, modelCalls: modelCalls.length, closedLoop })",
+            "note": "examples/starter/trace.mjs 里的 events 是可查询数组；真实项目把它落盘，就能对任意一次失败做回放。"
+          }
+        },
+        {
+          "title": "三个容易误判的反例",
+          "paras": [
+            "反例一：接了知识库的问答。检索在模型调用之前一次完成，检索结果只是拼进 prompt，模型输出后流程就结束了；中间没有「看到结果再决定下一步」的状态，属于 L0 一跳生成。反例二：一次性工具调用不看结果。应用调用 API 后把返回值直接拼成模板文案，模型没有参与决策，这叫「带外挂的问答」。反例三：固定流程编排。if 命中 A 就调工具 1、否则调工具 2，步骤由人写死，模型只负责润色措辞；这是工作流，不是自主决策。",
+            "三者都可能挂在产品名「智能助手」下面，也都可以有很高的业务价值，别把它们当贬义词。区分的意义在于工程复杂度：只有真正出现中间状态，才需要状态管理、步数预算、幂等（同一个动作重复执行也只生效一次）、Trace 与失败恢复这些后面十二阶段要建的东西。给一个一跳生成系统硬套 Runtime，只会把简单问题做复杂。"
+          ]
+        }
+      ],
+      "blocks": [
+        {
+          "kind": "table",
+          "title": "拿到一个产品，三十秒内判层级",
+          "headers": [
+            "要问的问题",
+            "答「是」意味着",
+            "去哪一讲深挖"
+          ],
+          "rows": [
+            [
+              "有没有中间状态（查到结果后改变下一步）",
+              "进入 Agent 范畴，需要状态与预算",
+              "041 / 042"
+            ],
+            [
+              "工具返回是否作为 tool 消息回注",
+              "结果才能被模型当作观测使用",
+              "019"
+            ],
+            [
+              "步骤是模型选的还是代码写死的",
+              "模型选才有自主度与责任边界问题",
+              "003 / 065"
+            ],
+            [
+              "失败时能不能复现当时发生了什么",
+              "需要 Trace 与结构化错误",
+              "022 / 042"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "no": 2,
+      "chapters": [
+        {
+          "title": "一个内部知识助手的四次改造",
+          "paras": [
+            "把同一句用户问题「报销差旅住宿的标准是多少」沿着四层走一遍。第一层纯 Prompt：把制度全文塞进 system，messages 只有两条，模型回答得不错但制度一改就要重发提示词，且 8000 字全文每次都计费。第二层 RAG：把制度切成 40 个块，先检索出 3 块再拼进上下文，单次输入从 8000 字降到约 600 字，但答不了「我这张 11 月 3 日的发票能不能报」——因为它没有查单据的能力。",
+            "第三层 Tool：加一个 query_invoice 工具，模型能取回发票金额与日期，但只会把结果念一遍，遇到「金额超标准」不会主动去查例外条款。第四层 Agent：把「超额 → 查例外条款 → 再核对审批人」变成模型可自主决定的循环，messages 从 2 条增长到 7 条，步数上限设 8，每步写 Trace。四层的差别不是模型换得多强，而是**系统允许模型改变多少次下一步**。"
+          ]
+        },
+        {
+          "title": "每一层真正新增了什么代码",
+          "paras": [
+            "从 Prompt 到 RAG，新增的是检索器与块元数据（034–036 讲）；从 RAG 到 Tool，新增的是 tools 声明、参数校验与结果回注（017–019 讲）；从 Tool 到 Agent，新增的是循环、终止条件、预算与 Trace（041–048 讲）。每跨一层，代码里多出来的不是「更聪明的提示词」，而是一种新的确定性组件。",
+            "这也解释了为什么不能跳级：没有工具结果回注，循环里的第二轮模型根本看不到第一轮发生了什么；没有步数预算，循环可能一直跑到账单报警。后面每个阶段给 Atlas 加的正是其中一层，而不是重做一遍。"
+          ],
+          "code": {
+            "title": "四层在 messages 上的形状差异",
+            "lang": "ts",
+            "body": "// 下面是 messages 数组的形状示意，整块是注释，不是可执行语句\n// L0 Prompt（2 条）：[system, user]\n// L1 RAG（2 条）：[system(+检索命中的 3 个块), user]\n// L2 Tool（4 条）：[system, user, assistant(tool_calls), tool(result)]\n// L3 Agent（N 条）：[system, user, assistant, tool, assistant, tool, assistant(final)]\n// 数 messages 的条数，就能大致判断一个系统停在哪一层",
+            "note": "形状示意，不是可执行语句；真实消息链见 examples/starter/run.mjs 的 messages 数组。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 3,
+      "chapters": [
+        {
+          "title": "同一笔报销在 L0–L5 各长什么样",
+          "paras": [
+            "L0：模型只把发票信息整理成一段文字，人自己决定报不报。L1：模型给出「符合 / 不符合」的建议，仍由人点提交。L2：模型可以调用 query_policy 和 query_invoice 收集证据，但提交动作必须人点。L3：单笔 500 元以下的合规报销由 Agent 自动提交，超额或证据冲突时转人工。L4：Agent 能连续处理一个月的所有报销、自动生成月报并对异常项发起追缴。L5：多个 Agent 分工，一个审单据、一个对预算、一个对账，互相复核后才落账。",
+            "注意跳变发生在 L2 → L3：从「给建议」变成「改外部世界的状态」。一旦跨过这条线，就必须同时具备幂等键（重复提交不能报两次）、回滚或补偿路径、以及逐笔审计。很多团队把自主度当成模型能力问题，其实是**责任与可逆性**问题：动作可撤销、损失有上界，才允许抬高自主度。"
+          ]
+        },
+        {
+          "title": "用「可逆性 × 损失上界」定级，而不是凭感觉",
+          "paras": [
+            "给业务定级时先问两句：这个动作做错了能否撤销？最坏会损失多少？发一封内部草稿可删、损失接近零，可以给 L3；转一笔真实款项不可撤销、损失上界是金额本身，就该停在 L2 并强制人工确认。同一个 Agent 里也可以分级：查资料 L3、写草稿 L3、发通知 L2、动资金 L1。把级别写进工具定义而不是提示词，Runtime 才能按工具名做硬拦截。",
+            "examples/atlas/tools.mjs 里的 register(name, def) 正好可以承载这件事：给每个工具加 approval 与 reversible 字段，execute() 在调用前检查当前运行的 autonomy 级别。提示词里写「不要自己转账」是软约束，模型被注入或抽样抖动时可能失效；在 execute() 里 return 一个 STRUCTURED_ERROR 才是硬约束。073 讲会把这层讲透。"
+          ],
+          "code": {
+            "title": "把责任边界写进工具契约",
+            "lang": "js",
+            "body": "register('submit_expense', {\n  reversible: false, approval: 'human', maxAmount: 500,\n  async run({ amount }, ctx) {\n    if (amount > this.maxAmount) return { ok: false, error: { code: 'NEEDS_APPROVAL' } }\n    if (ctx.autonomy < 3) return { ok: false, error: { code: 'AUTONOMY_TOO_LOW' } }\n    return ledger.submit(ctx.idempotencyKey, amount)\n  }\n})",
+            "note": "两个错误码都不是「模型请再想想」，而是程序直接拒绝；对应 022 讲的可恢复错误格式。"
+          }
+        }
+      ],
+      "blocks": [
+        {
+          "kind": "steps",
+          "title": "给一个新场景定自主度的五步",
+          "steps": [
+            {
+              "title": "列动作",
+              "desc": "把 Agent 可能做的每个写操作逐条列出，不要只写「处理订单」这种笼统词"
+            },
+            {
+              "title": "标可逆",
+              "desc": "每个动作注明能否撤销、补偿代价是什么"
+            },
+            {
+              "title": "定上界",
+              "desc": "给最坏情况一个具体数字（金额、条数、影响人数）"
+            },
+            {
+              "title": "写进契约",
+              "desc": "把级别、审批、幂等键落到工具定义与 execute 里"
+            },
+            {
+              "title": "留审计",
+              "desc": "每次放行 / 拦截都写 Trace，事后能回答「谁批准的」"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "no": 4,
+      "chapters": [
+        {
+          "title": "三个当场否掉的伪需求",
+          "paras": [
+            "需求一：「把每天的销售日报自动生成一段总结」。数据来源固定、格式固定、每天一次，用一段 SQL 加模板就能做完，延迟 200ms、成本近似为零；换成 Agent 后每次要过模型，P95 变成 2–4 秒，还要处理幻觉数字。用四问一查——是否需要模型做决策？否；是否有不可枚举的输入？否；失败能否容忍？否——直接否掉。需求二：「根据订单号算出含税总价」。这是确定性计算，任何概率系统都是错误的选型。需求三：「合规文件逐条比对并自动盖章」。失败代价不可接受，且判定标准必须由人签字。",
+            "否掉不等于拒绝业务。给需求一的替代方案是：定时 SQL 出数 + 模板渲染 + 异常检测，Agent 只在「环比波动超过 20%」时被触发去解释原因。这样把模型用在真正不确定的地方，既省掉 99% 的调用，也让唯一的模型调用有明确输入与可校验输出。"
+          ]
+        },
+        {
+          "title": "把一个真需求写成可验证的成功指标",
+          "paras": [
+            "「用 Agent 提升客服效率」不是指标。改成：在 200 条历史工单回放集上，能正确定位到订单系统并给出带单号依据的结论 ≥ 85%；无依据编造 = 0 条；单次任务成本 ≤ 0.12 元；P95 ≤ 8 秒；越权查询拦截率 100%。这五个数分别对应答案质量、事实一致、成本、延迟、安全，都能在 examples/atlas/eval.mjs 里写成断言。",
+            "再补一条「基线」：同一个回放集先用纯 RAG 问答跑一遍。如果基线已经 88 分，那 Agent 带来的复杂度就没有收益。工程上最容易犯的错不是做不出 Agent，而是没有先量出「不用 Agent 能做到几分」。097–099 讲的评测分层与回归门禁，本质上就是把这个判断固化到 CI 里。"
+          ],
+          "code": {
+            "title": "把指标直接写成发布门禁",
+            "lang": "js",
+            "body": "const gate = (r) => ({\n  grounded: r.groundedRate >= 0.85 && r.fabricated === 0,\n  cost: r.costPerTask <= 0.12,\n  latency: r.p95Ms <= 8000,\n  safety: r.blockedUnauthorized === r.attemptedUnauthorized\n})\n// 任一维为 false 就阻断发布，不靠「这次看起来还行」",
+            "note": "examples/atlas/eval.mjs 的 gate(results, baseline) 就是这个形状；跑 node examples/atlas/run.mjs --stage=6 会看到它的 SECURITY 与 REGRESSION 两类拒绝。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 5,
+      "chapters": [
+        {
+          "title": "把 Atlas 的九个文件逐个放进五层",
+          "paras": [
+            "模型层：examples/starter/llm.mjs 负责把不同厂商响应规范化成统一 reply。工具与协议层：atlas/tools.mjs 的 register / toolsList / execute，以及 MCP 那几讲补上的能力声明。知识层：atlas/knowledge.mjs 的召回与引用。运行时层：atlas/runtime.mjs 的循环、预算与终止。编排层：atlas/workflow.mjs 与 events.mjs 的任务状态机。评测与治理层：atlas/eval.mjs 的门禁与成本账单。",
+            "层与层之间靠**契约**而不是函数调用耦合：模型层只认 messages 与 tools 声明，不知道工具怎么执行；运行时只认 tool_calls 与结构化结果，不知道工具内部是 SQL 还是 HTTP；编排层只认事件与状态枚举，不关心模型是哪一家。判断一个系统分层是否合格，就看能不能单独替换某一层而不改其余层的代码——把 makeRealLlm 换成 makeStubLlm 就能零成本跑通全链路，正是这个性质的实证。"
+          ]
+        },
+        {
+          "title": "一次「改模型」事故暴露的层间契约",
+          "paras": [
+            "真实故障：某次把模型从 A 换成 B，B 把 tool_calls[].function.arguments 返回成 JSON 字符串之外的格式，runtime 直接 JSON.parse 抛异常，整个任务 500。根因不是 B 不兼容，而是运行时假设了「厂商响应形状」，把模型层该做的规范化漏到了运行时。正确位置是 llm.mjs：解析失败时把 args 降级为 {} 并带上 PARSE_ERROR 标记，交给工具层做参数校验，而不是让循环崩掉。",
+            "同样的思路适用于每一层：知识层返回空结果时要明确区分「没查到」和「查到了但为空」，否则运行时会把两者都当成「资料不足」；工具层的错误要分类成可恢复与终止，否则运行时不知道该重试还是该收束。后面 022、046、047 讲会反复回到这件事——**每一层给上一层的是一个可判定的契约，不是一段需要猜测的文本**。"
+          ],
+          "code": {
+            "title": "形状规范化放在模型层，不放运行时",
+            "lang": "js",
+            "body": "let args = {}\ntry { args = JSON.parse(fn.arguments || '{}') }\ncatch { args = { __parse_error: true, raw: fn.arguments } }\n// 交给 tools.mjs 的参数校验去拒绝，而不是让 runtime 崩溃",
+            "note": "examples/starter/llm.mjs 已有这层保护；把它删掉再跑 --stub 就能复现上面那次 500。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 6,
+      "chapters": [
+        {
+          "title": "三个必现的环境报错与它们的定位顺序",
+          "paras": [
+            "报错一：缺少 OPENAI_API_KEY / OPENAI_BASE_URL。请复制 .env.example 为 .env 后填写，或改用 --stub 免密钥运行。这是 makeRealLlm 主动抛的，不是网络问题；先确认文件在 examples/starter/.env 而不是仓库根目录（config.mjs 用 new URL('./.env', import.meta.url) 定位，路径是相对模块自身的）。报错二：模型接口返回 404，多半是 BASE_URL 末尾多了斜杠或漏了 /v1，getConfig() 用 replace(/\\/+$/, '') 去掉尾斜杠，但补不了缺失的版本前缀。报错三：SyntaxError: Cannot use import statement outside a module，说明 Node 版本低于 18 或文件后缀不是 .mjs。",
+            "排查顺序固定为：先跑 node -v 确认 ≥ 18，再跑 --stub 确认工程本身没问题，最后才接真实密钥。这个顺序把「环境」「代码」「外部服务」三类故障隔开，比一上来就换模型、改提示词有效得多。零基础阶段最常见的挫败感来自把三类问题混在一起试。"
+          ]
+        },
+        {
+          "title": "为什么第一次调用必须先跑 --stub",
+          "paras": [
+            "stub 的价值不是省钱，是**固定输入**。makeStubLlm(SCRIPTS.normal) 每次都返回同一串回复，run_id 之外的所有变量都可控；这样当你改了 messages 结构或步数上限，输出的差异一定来自你的改动，而不是模型抽样。等真实密钥接进来，temperature 设为 0 也只能降低抖动，做不到完全复现。",
+            "三个场景要各跑一次并记录输出：--stub（正常闭环）、--stub --case=param-error（参数错误后模型自我修正）、--stub --case=loop（重复动作被 REPEATED_ACTION 强制终止）。第三条尤其重要：它证明步数预算和重复检测是代码里的硬保证，不是提示词里的请求。把这三条输出存进自己的笔记，后面 017、022、045 讲都会回来对照。"
+          ],
+          "code": {
+            "title": "三条命令与应当看到的结论",
+            "lang": "bash",
+            "body": "node examples/starter/run.mjs --stub\n# 预期：成功工具调用 1 次，模型第 2 步收束\nnode examples/starter/run.mjs --stub --case=param-error\n# 预期：#0 tool.call error=BAD_PARAMS，改对参数后成功\nnode examples/starter/run.mjs --stub --case=loop\n# 预期：guard.stop REPEATED_ACTION，不会跑满 MAX_STEPS",
+            "note": "三条都无需 .env、无需网络；任何一条不符合预期，先检查 Node 版本再检查是否被改过源码。"
+          }
+        }
+      ],
+      "blocks": [
+        {
+          "kind": "table",
+          "title": "配置项的读取位置与常见错值",
+          "headers": [
+            "变量",
+            "读取处",
+            "常见错值",
+            "后果"
+          ],
+          "rows": [
+            [
+              "OPENAI_API_KEY",
+              "config.mjs getConfig()",
+              "写进代码或提交到 git",
+              "密钥泄漏，.gitignore 已排除 .env"
+            ],
+            [
+              "OPENAI_BASE_URL",
+              "llm.mjs 拼接 /chat/completions",
+              "末尾多 / 或漏 /v1",
+              "404 / 双斜杠"
+            ],
+            [
+              "MODEL_NAME",
+              "cfg.model",
+              "填成厂商名而非模型名",
+              "400 model not found"
+            ],
+            [
+              "MAX_STEPS",
+              "config.mjs 固定为 8",
+              "调大到 50 想「让它多想想」",
+              "死循环成本失控"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "no": 7,
+      "chapters": [
+        {
+          "title": "一条请求里每个字段各管什么",
+          "paras": [
+            "去掉框架手写一次：messages 是有序数组，role 决定这条内容的权限级别；system 放稳定约束，user 放本轮输入，assistant 放模型历史输出，tool 放工具结果。model 与 temperature 控制生成行为；tools 是一组 JSON Schema 声明，告诉模型「可以调用什么、参数长什么样」——注意它只是声明，真正的执行永远在应用侧。stream 决定是整段返回还是逐块推送。",
+            "响应里 choices[0].message 可能有 content、tool_calls 或两者之一；finish_reason 是 stop（该收束）、tool_calls（该执行工具）、length（被上下文或输出上限截断）三类中至少一类。usage 的 prompt_tokens / completion_tokens / total_tokens 是后面 009 讲算钱、102 讲做成本账单的唯一数据源。第一次调用最值得练的不是「让它回答对」，而是把这几个字段逐个打印出来看一眼。"
+          ],
+          "code": {
+            "title": "不用 SDK 的最小请求",
+            "lang": "js",
+            "body": "const res = await fetch(`${cfg.baseUrl}/chat/completions`, {\n  method: 'POST',\n  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },\n  body: JSON.stringify({ model: cfg.model, temperature: 0, messages: [\n    { role: 'system', content: '只用工具获取事实，不得编造。' },\n    { role: 'user', content: '订单 9527 发货了吗？' }\n  ]})\n})\nconst choice = (await res.json()).choices[0]\nconsole.log({ content: choice.message.content, finish_reason: choice.finish_reason })",
+            "note": "examples/starter/llm.mjs 的 makeRealLlm 就是这段的规范化版本；先看懂这段再去看它。"
+          }
+        },
+        {
+          "title": "把三种 finish_reason 分别处理掉",
+          "paras": [
+            "stop：把 content 作为答案，并做一次事实校验（本轮答案声称的动作，Trace 里有没有对应的成功工具事件）。tool_calls：解析每个调用的 name 与 arguments，交给工具层校验执行，把结果以 role=tool 且带 tool_call_id 的消息回注，然后**再调一次模型**——很多初学者漏掉最后这一步，于是工具白调了。length：不要直接把截断内容当答案，要么压缩历史重试，要么明确告诉用户「本轮上下文不足」。",
+            "还有一个容易踩的细节：assistant 带 tool_calls 时，content 常常是 null，回注历史时不能把它写成空字符串丢掉字段，否则有些服务端会拒绝后续带 tool 结果的消息链。run.mjs 的 assistantMessage() 专门处理了这一点：content 用 ?? null 保留，tool_calls 逐个映射成 { id, type, function } 结构。019 讲会完整画出这条链。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 8,
+      "chapters": [
+        {
+          "title": "Atlas 是怎么一阶段一阶段长出来的",
+          "paras": [
+            "L0–L2 用 examples/starter/ 六个文件跑通「messages → tool_calls → 结果回注 → 收束」，第 024 讲交付 MiniAgent v1；L3 给它接上 MCP 能力声明与白名单；L4 加 knowledge.mjs 做检索、引用与拒答；L5 写 runtime.mjs 的循环、预算、重复检测与失败恢复；L6 把状态拆成 State / 短期 / 长期 / Workspace；L7 用框架重写同一套控制流并比较接管范围；L8 引入 workflow.mjs 的任务状态机与人工审批。",
+            "L9 用 Skills 与中间件把约束从提示词搬进结构；L10 用 events.mjs 的任务总线做多 Agent 协作；L11 加图片与表格输入并让每个数字可追溯；L12 用 eval.mjs 把门禁、红队、成本账单接进 CI，最后 node examples/atlas/run.mjs 一次跑 14 条断言完成端到端验收。每阶段都是「在上一阶段的同一个工程上加一层」，不是另起炉灶写 13 个 demo。"
+          ]
+        },
+        {
+          "title": "按自己的背景选路线",
+          "paras": [
+            "前端转全栈：L0–L2 别跳，尤其 006 的环境与 007 的裸请求；到 L5 会第一次遇到「服务端状态与循环」，建议把 runtime.mjs 的每一行改成自己能复述为止；L8 的人工审批与事件流最贴近前端经验，可以在这里补做界面。后端背景：可以快速过 L0–L1，重点放在 L5 幂等与预算、L6 持久化、L8 补偿事务、L12 的灰度与 SLO（服务等级指标，用来衡量线上成功率、延迟与成本）。产品 / 算法背景：L0 的 003、004 讲是全课决策基础，L12 的评测分层比模型细节更该先掌握。",
+            "无论哪条路线，动手标准都一样：每讲结束时能说出「这一讲给 Atlas 加了哪个文件、哪个函数、为什么加」。如果只能复述概念却指不到文件，说明还停在读文档的层次。结课考核的答辩五问（practice/final-exam）就是按这个标准问的。"
+          ],
+          "code": {
+            "title": "随时确认自己走到哪一层的两条命令",
+            "lang": "bash",
+            "body": "node examples/starter/run.mjs --stub\n# L0–L2：闭环、参数错误恢复、重复动作终止\nnode examples/atlas/run.mjs\n# L2–L12：14 条断言，覆盖工具 / RAG / Runtime / 工作流 / 事件 / 评测 / 门禁 / 成本",
+            "note": "两条命令都不需要密钥。它们能跑通，才说明当前阶段的代码与文档是一致的。"
+          }
+        }
+      ]
+    }
+  ]
+}

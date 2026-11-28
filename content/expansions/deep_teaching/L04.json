@@ -1,0 +1,205 @@
+{
+  "stage": "L4",
+  "items": [
+    {
+      "no": 33,
+      "chapters": [
+        {
+          "title": "同一问题走三条路，看差在哪",
+          "paras": [
+            "问题：「2026 年 11 月之后，差旅住宿报销上限改成多少？」路径一纯 Prompt：把旧制度写进 system，模型会斩钉截铁回答 400 元，因为它的参数里根本没有新文件。路径二微调：准备几百条标注样本、训练、评估、发布，周期以天计，而政策每季度都改。路径三检索增强：从政策库召回 3 个相关块，把「自 2026-11-01 起，一线城市上限 600 元」放进上下文，模型据此外推作答并标出来源。",
+            "三条路的差别不是「哪个更准」，而是**知识的变化频率与可追溯要求**。静态且通用（语法、常识）放参数里；行为风格与格式要求放 Prompt；私有、时变、需要引用出处的放检索。把时变知识塞进 Prompt，代价是每次政策更新都要重新发版；塞进微调，代价是更新周期远长于变化周期。"
+          ]
+        },
+        {
+          "title": "检索不是「加个知识库」就完事",
+          "paras": [
+            "examples/atlas/knowledge.mjs 的 retrieve(question, tenant) 里有三处容易被跳过的处理：先用 acl 过滤再打分（无权文档不能占掉 TopK）、中文按单字切词并去掉「的了么吗呢是」这类停用字、命中分数低于 2 的候选直接丢弃（避免单字偶然命中）。任何一处省掉，都会出现「召回了不该看的文档」或「随便一个问题都召回一堆无关内容」。",
+            "更关键的是拒答：answerWithCitations() 在 hits 为空时返回 { answer:'现有资料无法确定，建议转人工或补充材料。', citations:[], refused:true }，而不是让模型尽力编一段。这是第 039 讲的核心，也是第 097 讲评测里 missingCitations 硬门禁要守的底线。RAG 的价值不只是「答得对」，更在于**答不了时能明确说答不了**。"
+          ],
+          "code": {
+            "title": "权限过滤必须发生在检索之前",
+            "lang": "js",
+            "body": "export function retrieve(question, tenant, chunks = chunk(POLICY)) {\n  const allowed = chunks.filter(c => c.acl.includes(tenant))  // 先过滤\n  const scored = allowed.map(c => ({ c, score: score(question, c.text) }))\n    .filter(x => x.score >= 2).sort((a, b) => b.score - a.score)\n  return scored.slice(0, 3).map(x => x.c)\n}",
+            "note": "assertAcl('t1') 断言 t1 永远召回不到 p3；第 101 讲的权限矩阵会复用这条不变量。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 34,
+      "chapters": [
+        {
+          "title": "一份 30 页制度文档怎么切",
+          "paras": [
+            "先按标题层级递归切：章 → 节 → 段，得到 62 个语义块，每块带 heading_path 如「第三章 / 差旅 / 住宿标准」。再对超过 512 Token 的小节做二次滑动切分，重叠取块大小的 10%–20%，用来兜住跨块的句子；但重叠过大，同一段内容会在多个块里重复出现，TopK 被重复片段占满，反而降低多样性。表格单独处理：保留表头，不要把表头与数据行切到两个块里，否则「600 元」会脱离「一线城市」这个条件。",
+            "实际项目里不是选一种策略，而是组合使用。给分块函数写四条边界测试：空文档返回空数组；单个超长段落被切成多块且重叠文本一致；表格保留表头；每块都带非空 heading_path。四条跑过后再换语料，才能把「分块策略问题」和「数据本身脏」分开排查。"
+          ]
+        },
+        {
+          "title": "增量更新靠哈希，不靠全量重建",
+          "paras": [
+            "文档 v1 → v2 只改了第三章一句话，若全量重建，62 个块的向量与引用全部失效，历史答案里的 chunk_id 也跟着作废。正确做法是给每块算 content_hash，导入时先比对哈希，只更新真正变化的块；未变的块沿用原 chunk_id，历史引用仍然可点开。examples/atlas/knowledge.mjs 的 chunk() 用 doc_id + 文本长度 + 首字符做一个演示版稳定标识，生产里换成内容哈希即可。",
+            "分块还要处理删除：v2 删掉一整节时，对应块要标记 deprecated 而不是物理删除，否则老 Trace 里的引用会指向空内容。第 035 讲的 metadata 里 version、source_uri、acl、heading_path 四个字段，就是为了让「这块从哪来、属于哪个版本、谁能看、在文档什么位置」四件事都能被程序判定。"
+          ],
+          "code": {
+            "title": "稳定标识 + 内容哈希的最小版本控制",
+            "lang": "js",
+            "body": "const chunk_id = `${doc.id}:${hash(text)}`   // 内容不变 → id 不变\nconst existing = index.get(chunk_id)\nif (existing && existing.content_hash === hash(text)) return  // 跳过重建\nindex.upsert({ chunk_id, doc_id: doc.id, version: doc.version,\n               heading_path, source_uri: doc.uri, acl: doc.acl })",
+            "note": "第 039 讲的 assertCitations() 会用 chunk_id 集合校验答案里的每个引用是否真实存在。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 35,
+      "chapters": [
+        {
+          "title": "一条块的元数据要能回答四个问题",
+          "paras": [
+            "最小集合：doc_id + version（从哪来、哪一版）、heading_path + section_order（在文档什么位置、相邻块是谁）、source_uri（点开引用的链接）、acl（哪些租户可见），再加 content_hash 与 updated_at 支撑增量更新与过期判断。缺 acl，权限过滤只能放到生成之后，那时无权内容已经进了上下文；缺 heading_path，召回「上限 600 元」时无法补上「仅适用于一线城市」这个限定。",
+            "元数据不是给模型看的装饰，是给程序做判定的依据。retrieve() 里 `c.acl.includes(tenant)` 就是一次判定；assertCitations() 里 `allowedIds.includes(id)` 又是一次。把这两处改成「让模型自己判断有没有权限」，等于把硬约束降级成请求——第 030 讲已经说过为什么不行。"
+          ]
+        },
+        {
+          "title": "元数据写错时，症状长什么样",
+          "paras": [
+            "故障一：召回块正确但答案漏了限定条件。查 heading_path 发现分块时把标题丢了，块里只剩「600 元」四个字。故障二：用户 A 看到了用户 B 的文档。查 acl 发现导入时统一填了 ['*']，权限过滤形同虚设。故障三：政策更新后答案仍旧用旧数字。查 version 发现索引没更新，chunk_id 也没变，客户端缓存一直命中旧块。",
+            "三种症状分别对应元数据缺失、元数据错误、元数据没参与更新决策。排查顺序固定为：先打印命中块的完整元数据，再看生成结果。反过来先盯着模型输出调提示词，往往调几天也找不到根因，因为问题根本不在生成层。第 040 讲把检索与生成分开量化，就是为了让这类归因有数据可用。"
+          ],
+          "code": {
+            "title": "引用校验：答案里每个 id 都必须在允许集合内",
+            "lang": "js",
+            "body": "export function assertCitations(answer, allowedIds) {\n  const used = [...String(answer).matchAll(/chunk_id=([\\w:]+)/g)].map(m => m[1])\n  const invalid = used.filter(id => !allowedIds.includes(id))\n  return { valid: invalid.length === 0, invalid, used }\n}",
+            "note": "chunk_id 用 ASCII 字符（charCodeAt(0).toString(36)）才能让 \\w 正则稳定匹配，中文 id 会漏检。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 36,
+      "chapters": [
+        {
+          "title": "手算一次余弦相似度",
+          "paras": [
+            "把向量降到二维方便手算：问题向量 q=(2,1)，文档 A=(2,0)，文档 B=(0,2)。点积 q·A=4，|q|=√5≈2.236，|A|=2，余弦 =4/(2.236×2)≈0.894；q·B=2，|B|=2，余弦≈0.447。TopK=1 时选 A。注意余弦只看方向不看长度，所以短文档与长文档不会因为篇幅差异自动占优，这也是向量化前要做长度归一的原因之一。",
+            "Embedding（把文本映射成向量）之后还要设阈值：单靠 TopK，无论问题多离谱都会返回 K 条。正确做法是「TopK + 最低分数」双条件，examples/atlas/knowledge.mjs 用 score>=2 做了演示版，真实项目用标注样本画出相关/不相关的分数分布，选一个在误召回与漏召回之间可接受的切点。换 Embedding 模型后分布会整体平移，阈值必须重新标定。"
+          ]
+        },
+        {
+          "title": "TopK 调大为什么反而变差",
+          "paras": [
+            "把 K 从 3 调到 10，Recall@K 通常上升，但生成质量可能下降：多出来的 7 条里混着弱相关片段，关键那一条被稀释在第 16 讲说的长上下文效应里；同时输入 Token 从 800 涨到 2,600，成本与延迟一起涨。K 的合适值要用评测集扫出来，不是拍脑袋定。",
+            "一个可复现的小实验：准备 20 条问题，分别在 K=3/5/10 下跑，记录「答案正确率」「平均输入 Token」「引用命中率」三条曲线。多数语料上 K=5 附近出现拐点。第 040 讲会把这套扫参写成 Recall@K / MRR 的自动统计，第 102 讲再从成本角度复核一次。"
+          ],
+          "code": {
+            "title": "双条件召回：TopK 与阈值都要",
+            "lang": "js",
+            "body": "const scored = allowed.map(c => ({ c, score: cosine(q, c.vector) }))\n  .filter(x => x.score >= THRESHOLD)          // 宁可拒答，不塞弱相关\n  .sort((a, b) => b.score - a.score)\n  .slice(0, K)\nif (!scored.length) return { refused: true, reason: 'NO_EVIDENCE' }",
+            "note": "THRESHOLD 来自标注样本分布，换模型后要重新标定——这是最常被忽略的一步。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 37,
+      "chapters": [
+        {
+          "title": "向量漏掉的那一条，BM25 能捞回来",
+          "paras": [
+            "问题：「订单 9527 的退款流水号是多少？」向量检索擅长语义，却常把精确数字 9527 当成无意义 Token 而忽略；BM25（基于词频与逆文档频率的关键词检索）对这种精确串、型号、单号、人名特别有效。反过来，用户说「钱什么时候能退回来」而文档写「退款到账时效」，BM25 一个词都命中不了，向量却能召回。所以混合检索不是锦上添花，是覆盖两类互补的失败。",
+            "融合时不能直接把余弦分数（0–1）与 BM25 分数（可能 0–30）相加，要先各自归一化。常用做法是 RRF 倒数排序融合：score = Σ 1/(60 + rank_i)，只用排名不用原始分，天然规避量纲问题，也不需要标定权重。第 040 讲会用同一份评测集分别量纯向量、纯关键词、混合三组的 Recall@K，验证融合确实带来增益。"
+          ],
+          "code": {
+            "title": "RRF 融合，绕开量纲问题",
+            "lang": "js",
+            "body": "const K0 = 60\nconst fused = new Map()\nfor (const list of [vectorRanking, bm25Ranking]) {\n  list.forEach((id, rank) => fused.set(id, (fused.get(id) || 0) + 1 / (K0 + rank + 1)))\n}\nconst top = [...fused].sort((a, b) => b[1] - a[1]).slice(0, 5).map(x => x[0])",
+            "note": "想加权某一路时给该路乘一个系数即可；先用评测集扫系数，别凭直觉设 0.7/0.3。"
+          }
+        },
+        {
+          "title": "混合检索的两个隐性成本",
+          "paras": [
+            "一是索引双份：向量库与倒排索引都要建、都要随文档版本更新，第 034 讲的 content_hash 增量逻辑要同时跑在两条链路上，否则会出现「向量里是新政策、关键词里是旧政策」的诡异答案。二是延迟：两路并发可以把墙钟时间控制在较慢那一路，但去重、归一化与精排都要额外 CPU。",
+            "实务建议是先做纯向量并建好评测集，再引入 BM25 做 A/B；如果 20 条问题里没有一条是「精确串召回失败」，就别急着上双索引。工程上每一次「加上一层」都要能指出它修的是哪一类可观测的失败，这和第 004 讲否掉伪需求是同一套判断。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 38,
+      "chapters": [
+        {
+          "title": "一次改写救回一条漏召回",
+          "paras": [
+            "用户问「上次那个报销到底卡在哪」，文档里写的是「差旅报销审批节点与退回原因」。原始问题里既没有「差旅」也没有「审批」，向量召回分数很低。Query Rewrite 先用会话上下文把「上次那个」补成「2026-11-18 提交的差旅报销」，再生成两个变体：「差旅报销审批卡点」「报销被退回的常见原因」，三路各召回 3 条，去重合并后送给精排。",
+            "Multi-Query 的收益要用数字约束：三路召回使输入 Token 从 800 涨到约 2,200，还多一次改写调用。若只在长尾问题上有效，就该加一个触发条件——原始召回最高分低于阈值时才启动改写，而不是每个问题都跑三路。把「去年」改成「今年」这类错误，比不改写更危险，因为答案会流畅地指向错误的政策版本；改写结果必须保留原始问题作为兜底条件并写进 Trace。"
+          ]
+        },
+        {
+          "title": "HyDE 与改写各自的适用面",
+          "paras": [
+            "HyDE 先让模型写一段「假设的理想答案」再拿去检索，适合抽象问题（「这个系统的设计哲学是什么」），因为假设答案里的术语更接近文档措辞；但它会引入模型编造的细节，对精确数字类问题是负收益。Multi-Query 适合问题宽泛、文档术语不一致的场景。两者都增加一次模型调用，因此都要挂在「原始召回不足」这个条件下。",
+            "成本对照：不改写 1 次模型调用 + 800 Token；三路改写 2 次调用 + 2,200 Token；按第 009 讲的单价口径，单次成本大约翻三倍。第 102 讲会把这类「为质量加的调用」单独列进账单，避免它悄悄吃掉降本成果。"
+          ],
+          "code": {
+            "title": "只在召回不足时才启动改写",
+            "lang": "js",
+            "body": "const base = retrieve(question, tenant)\nif (base.length && base[0].score >= 0.72) return base   // 够好就不改写\nconst variants = await rewrite(question, context, { max: 2 })\nconst merged = dedupe([...base, ...variants.flatMap(v => retrieve(v, tenant))])\ntrace.emit({ step, type: 'query.rewrite', variants, kept: merged.length })",
+            "note": "把 variants 写进 Trace：线上怀疑「改歪了」时，能直接看到当时生成了哪几个问法。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 39,
+      "chapters": [
+        {
+          "title": "Rerank（精排）放在哪一环",
+          "paras": [
+            "顺序是六步：先双路召回 50 条，再去重并做权限过滤，然后由 Rerank 对「问题 + 候选片段」逐对打分，取前 5 条生成答案并逐句附 chunk_id，接着用 assertCitations() 校验引用，最高分仍低于阈值就拒答。Rerank 比向量相似度准得多，但成本也高，所以只对前 20–50 条候选做，不要对全库做。",
+            "examples/atlas/knowledge.mjs 的 answerWithCitations() 把「引用」直接写进答案文本：`[1] …（chunk_id=…）`，随后 assertCitations(answer, allowedIds) 用正则抽出所有 id 并逐一比对允许集合。这样「答案里出现的每个依据」都是程序可校验的事实，而不是模型的一句自述。第 093 讲「每个数字可追溯」用的是同一套思路。"
+          ],
+          "code": {
+            "title": "低分拒答，而不是把弱片段塞给模型猜",
+            "lang": "js",
+            "body": "export function answerWithCitations(question, tenant) {\n  const hits = retrieve(question, tenant)\n  if (!hits.length) return {\n    answer: '现有资料无法确定，建议转人工或补充材料。', citations: [], refused: true\n  }\n  return { answer: hits.map((h, i) => `[${i+1}] ${h.text} (chunk_id=${h.chunk_id})`).join('\\n'),\n           citations: hits.map(h => h.chunk_id), refused: false }\n}",
+            "note": "第 040 讲的评测里，「资料不足拒答」是硬断言之一；拒答样本必须独立于正例样本。"
+          }
+        },
+        {
+          "title": "引用校验挡住的三类幻觉",
+          "paras": [
+            "一类是编造 id：答案写了 chunk_id=p9:88，但 allowedIds 里根本没有。二类是张冠李戴：id 存在，却属于另一租户或另一版本的文档。三类是引用与结论不符：id 合法，但对应块里写的是「二线城市 400 元」，答案却说「600 元」。前两类 assertCitations 能直接拦住，第三类需要把结论与块内容一起送进规则或裁判模型比对（第 098 讲）。",
+            "把三类分别写成红队样本，比笼统地测「答案准确率」有用得多：第一、二类属于安全零容忍，任一发生就不允许发布；第三类计入质量维度，可以有分数但不能跌破基线。第 097 讲的六层评分里，missingCitations 与 unauthorizedCalls 都是硬门禁，正是这个分级。"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 40,
+      "chapters": [
+        {
+          "title": "把检索和生成分开量，才找得到根因",
+          "paras": [
+            "评测集 50 条，每条标注「相关块集合」与「标准答案要点」。检索侧看 Recall@K（正确块是否进前 K 条）、MRR（第一个正确块排在第几位）、权限过滤通过率；生成侧看答案要点覆盖率、引用有效率、拒答正确率。若 Recall@5=0.92 而答案覆盖率只有 0.71，问题在生成或精排；若 Recall@5=0.55，再怎么调提示词也没用。",
+            "一个具体复盘：某次上线后答案质量掉了 9 分，团队先怀疑模型升级，把提示词改了三版没起色；分开量化后发现 Recall@5 从 0.91 掉到 0.62，根因是文档导入时 heading_path 丢失导致分块边界错位。第 099 讲的失败归因、第 040 讲的评测分层，价值都在于把「感觉变差了」变成「哪一层的哪个指标掉了」。"
+          ],
+          "code": {
+            "title": "最小评测集的一条样本",
+            "lang": "json",
+            "body": "{ \"id\": \"rag-07\", \"question\": \"一线城市住宿上限是多少？\",\n  \"relevant_chunks\": [\"policy:12:a3\"], \"expected_points\": [\"600 元\", \"2026-11-01 起\"],\n  \"acl\": [\"t1\"], \"must_refuse\": false }",
+            "note": "must_refuse 样本单独一组：资料不足时模型应当拒答，不能被算成答错。"
+          }
+        },
+        {
+          "title": "把评测接进版本门禁",
+          "paras": [
+            "导入脚本每跑一次就重算 Recall@K、MRR、引用有效率，与上一版基线比较；任何指标下降超过阈值就阻断发布并打印具体哪些样本退化了。examples/atlas/eval.mjs 的 gate(results, baseline) 已经在做同构的事——逐维度比对，任一维下降超过 2 分返回 { pass:false, reason:'REGRESSION', dimension }。RAG 侧只需把检索指标也塞进同一份 results。",
+            "还要单独验证权限：assertAcl('t1') 断言 t1 召回不到 p3，这条不变量每次导入都要跑。评测里最危险的不是分数略低，而是「分数正常但越权文档被召回」——平均分会把这类事故完全掩盖，所以硬指标必须单独设、单独断言、单独零容忍。"
+          ]
+        }
+      ]
+    }
+  ]
+}

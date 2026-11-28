@@ -1,0 +1,1455 @@
+{
+  "stage": "L8",
+  "lessons": [
+    {
+      "no": 65,
+      "slug": "why-workflow",
+      "title": "为什么长任务需要工作流：从请求到业务对象",
+      "level": 3,
+      "time": "30 分钟",
+      "goal": "能区分「一次请求」与「一个可暂停的业务对象」",
+      "prereq": "064",
+      "intro": "聊天是一问一答，制作一份 30 页演示文稿是跨小时、跨重启、需要人审的业务过程。后者需要的是工作流，不是更长的对话。",
+      "sections": [
+        {
+          "kind": "prose",
+          "title": "从一次请求到业务对象多了哪些字段",
+          "paras": [
+            "L7 看懂了框架，但任务一跨天、要等人审批，单次请求就不够用了。L8 引入工作流与业务对象。",
+            "这一讲从对照表开始。先自己判断手上的需求更像左边还是右边，再往下读三个信号。",
+            "一次请求只有 input、output、耗时。业务对象（比如「一份 30 页演示文稿」）要多出：project_id、当前状态（draft / awaiting_approval / generating / exported / failed）、负责人与审批人、每页产物的版本、run_id、预算、以及最后心跳时间。",
+            "有了这些字段，才能回答「第 7 页现在由谁负责、上一版是谁批准的、服务重启后该从哪继续」。很多长任务项目失败，是因为先设计了 Agent 对话，后来才发现根本没有地方存审批状态。",
+            "建模顺序建议反过来：先列出业务对象在生命周期里会经历哪些状态，再决定每个状态由哪个节点推进。状态枚举定下来，图的结构基本就定了。",
+            "把「要不要上工作流」写成一个检查表：会不会等人？中间产物会不会复用？服务会不会重启？失败要不要续做？四问里有两个「会」，就必须引入业务对象与检查点；全都不会，一次请求加一个工具循环就够了。很多过度设计，起点就是没问这四句。",
+            "建模顺序建议反过来：先列出业务对象在生命周期里会经历哪些状态（草稿、待审、已批准、已导出、已作废），再决定每个状态由哪个节点推进。",
+            "业务对象还要有「最后心跳时间」与「负责人」两个字段：长时间没有心跳说明卡住了，没有负责人说明没人兜底。把这两个字段设为必填，并在状态机里给 waiting_human 设超时转 expired，长任务才不会永远挂在中间态。",
+            "再补一段状态设计：业务对象的状态枚举要防非法跃迁，例如从 exported 直接回到 draft 应被拒绝。把允许的转换写成表并在状态机入口校验，比在每个节点里各写一次判断可靠。"
+          ],
+          "_expansion": true,
+          "_eid": "merged-65"
+        },
+        {
+          "kind": "chapter",
+          "title": "一份 PPT 请求为什么不能当一次 HTTP 调用",
+          "paras": [
+            "生成一份 20 页季度汇报，实际耗时构成：拉数据 40s、生成大纲 15s、等人工审批 2 小时（可能跨天）、逐页生成 6 分钟、导出与复核 90s。任何一步都远超一次请求的合理超时，而且中间有一个**必须等人**的节点。把它写成一次同步调用，结果是超时重试把前 3 分钟的工作重复做了三遍，审批状态还丢了。",
+            "所以长任务的建模单位是「一个可暂停的业务对象」而不是「一次请求」：它有稳定 id、显式状态枚举、可查询的进度、可被中断与恢复的执行点、以及每次状态变更的事件。examples/atlas/workflow.mjs 的 createWorkflow(runId) 里 NODES=['intake','outline','approve','generate','export'] 就是最小版：五个节点、一个快照 Map、一个 interrupted 指针。"
+          ],
+          "_eid": "deep-065-c0"
+        },
+        {
+          "kind": "chapter",
+          "title": "状态枚举定下来，图的结构基本就定了",
+          "paras": [
+            "events.mjs 里 STATES=['submitted','working','input-required','completed','failed','canceled']，六个值对应六类前端行为：排队中、执行中、需要你操作、完成、失败、已取消。漏掉 input-required，人工审批就只能做成「失败后重新发起」，用户看不到待办；漏掉 canceled，用户点取消后任务还在后台继续跑并扣费。",
+            "每个状态迁移都要 emit 一条 STATE_DELTA（带 from/to），并用递增 step 串起来。transition() 里 `if (!STATES.includes(next)) throw new Error('UNKNOWN_STATE')` 是硬约束：状态不能由模型或前端随意写值。第 071 讲的通知、第 088 讲的前端事件流，都靠这组枚举保持一致语义。"
+          ],
+          "code": {
+            "title": "一次任务的事件序列",
+            "lang": "text",
+            "body": "#0 TASK_SUBMITTED  task=季度汇报\n#1 STATE_DELTA     submitted -> working\n#2 TOOL_CALL_START fetch_sales\n#3 TOOL_CALL_END   fetch_sales ok\n#4 STATE_DELTA     working -> input-required  (等待大纲审批)\n#5 STATE_DELTA     input-required -> working  (审批通过，从 cursor 续做)\n#6 RUN_FINISHED    reason=completed",
+            "note": "断线后 replay(from=4) 就能补齐错过的事件，不必重放整个任务。"
+          },
+          "_eid": "deep-065-c1"
+        },
+        {
+          "kind": "callout",
+          "type": "note",
+          "title": "缩写速记：DDD",
+          "text": "DDD = 领域驱动设计。本阶段只借它区分「业务事实」与「Agent 临时上下文」，不要求先学完整方法论；第 066 讲展开。"
+        },
+        {
+          "kind": "compare",
+          "title": "两种对象的差别",
+          "panels": [
+            {
+              "label": "一次请求",
+              "code": "输入 → 模型 → 输出\n生命周期 = 一次 HTTP 请求\n失败 = 重试整个请求",
+              "note": "简单、无状态、易测"
+            },
+            {
+              "label": "业务对象",
+              "code": "项目 → 大纲 → 页面 → 审核 → 导出\n生命周期 = 数小时 / 数天\n失败 = 局部重做 + 断点恢复",
+              "note": "有状态、有责任人、有版本"
+            }
+          ],
+          "note": "一旦出现「等人工」「服务重启后继续」，就必须引入工作流状态。"
+        },
+        {
+          "kind": "steps",
+          "title": "列出任务的生命周期状态",
+          "steps": [
+            {
+              "title": "列出任务的生命周期状态",
+              "body": "草稿 / 待审 / 生成 / 导出 / 失败",
+              "tip": "状态枚举先定下来"
+            },
+            {
+              "title": "标出三个信号",
+              "body": "等人、产物复用、服务重启",
+              "tip": "有一个就要工作流"
+            },
+            {
+              "title": "倒推节点与审批人",
+              "body": "每个状态由谁推进",
+              "tip": "业务对象先于 Agent 对话"
+            }
+          ],
+          "_expansion": true,
+          "_eid": "r4-065"
+        },
+        {
+          "kind": "table",
+          "title": "三个信号与对应的能力",
+          "headers": [
+            "信号",
+            "为什么是它",
+            "需要的能力"
+          ],
+          "rows": [
+            [
+              "要等人确认",
+              "执行中断数小时，内存状态会丢",
+              "interrupt + checkpoint"
+            ],
+            [
+              "中间产物要复用",
+              "改第 7 页不该重做前 6 页",
+              "产物版本 + 局部重做"
+            ],
+            [
+              "服务会重启",
+              "进程内存不可靠",
+              "持久化执行 + 幂等"
+            ]
+          ],
+          "_expansion": true,
+          "_eid": "065-b"
+        },
+        {
+          "kind": "table",
+          "title": "三个信号",
+          "headers": [
+            "信号",
+            "说明",
+            "对应能力"
+          ],
+          "rows": [
+            [
+              "要等人确认",
+              "执行会中断数小时",
+              "interrupt + checkpoint"
+            ],
+            [
+              "中间产物要复用",
+              "改第 7 页不该重做前 6 页",
+              "产物版本 + 局部重做"
+            ],
+            [
+              "服务会重启",
+              "内存状态会丢",
+              "持久化执行"
+            ]
+          ]
+        },
+        {
+          "kind": "quiz",
+          "q": "AI 生成 PPT 时用户要求「只改第 7 页配色」，正确设计是？",
+          "options": [
+            "把整份 PPT 重新生成一遍",
+            "把每页作为独立产物，只重跑第 7 页对应节点",
+            "把需求追加到聊天历史让模型自己改",
+            "提高 temperature"
+          ],
+          "answer": 1,
+          "explain": "局部重做依赖产物契约与版本化状态，这也是 DDD 建模的价值。"
+        },
+        {
+          "kind": "callout",
+          "type": "tip",
+          "title": "从哪一步开始建模",
+          "text": "先写出「最终要交付的业务对象」和「谁能批准它」，再倒推需要哪些节点。很多长任务项目失败，是因为先设计了 Agent 对话，后来才发现根本没有地方存审批状态。"
+        },
+        {
+          "kind": "callout",
+          "type": "note",
+          "title": "DDD 在这里借什么",
+          "text": "DDD 是领域驱动设计：先把业务概念（订单、审批单、产物）与不变量规则建模清楚，再谈用什么框架编排。本阶段借它来区分「业务事实」与「Agent 的临时上下文」，不需要先学完整个 DDD 方法论。"
+        },
+        {
+          "kind": "checklist",
+          "id": "concept-check-065",
+          "title": "能判断需求是一次请求还是业务对象",
+          "items": [
+            "能判断需求是一次请求还是业务对象",
+            "能列出三个需要工作流的信号",
+            "能说出最终要交付的业务对象与审批人"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 66,
+      "slug": "ddd-states",
+      "title": "DDD：Agent State / Workflow State / Domain State",
+      "level": 4,
+      "time": "40 分钟",
+      "goal": "能用领域建模划分三层状态，避免把业务规则塞进提示词",
+      "prereq": "065",
+      "intro": "很多 Agent 项目后期失控，是因为把「订单」「审批」「大纲」这些业务概念全塞进了 messages。",
+      "sections": [
+        {
+          "kind": "blueprint",
+          "title": "三层状态各归谁管",
+          "layers": [
+            {
+              "name": "Domain State",
+              "note": "业务事实",
+              "protocol": "数据库事务",
+              "items": [
+                {
+                  "label": "订单 / 审批单",
+                  "sub": "强一致",
+                  "detail": "由业务服务按规则写入，模型不能直接改",
+                  "tone": "green"
+                },
+                {
+                  "label": "产物版本",
+                  "sub": "可回溯",
+                  "detail": "每页、每份报告都是独立实体",
+                  "tone": "blue"
+                }
+              ]
+            },
+            {
+              "name": "Workflow State",
+              "note": "流程进度",
+              "protocol": "StateGraph",
+              "items": [
+                {
+                  "label": "节点状态",
+                  "sub": "pending/done",
+                  "detail": "谁在跑、卡在哪、能否重做",
+                  "tone": "purple"
+                },
+                {
+                  "label": "人工审核",
+                  "sub": "interrupt",
+                  "detail": "等待、批准、驳回的理由",
+                  "tone": "orange"
+                }
+              ]
+            },
+            {
+              "name": "Agent State",
+              "note": "推理上下文",
+              "items": [
+                {
+                  "label": "messages / 计划",
+                  "sub": "临时",
+                  "detail": "只服务于当前推理，不承载业务事实",
+                  "tone": "gray"
+                }
+              ]
+            }
+          ],
+          "caption": "点击模块查看职责；越靠下越临时，越靠上越不能由模型自由改写"
+        },
+        {
+          "kind": "prose",
+          "title": "三层状态里谁有权改谁",
+          "paras": [
+            "「退款金额不能超过订单实付」「大纲必须经主管批准」这类确定性规则应该写成领域服务，Agent 只能调用它、不能协商它。",
+            "把规则写进提示词，等于把强一致性交给概率系统；一旦上下文变长或模型升级，规则就可能悄悄失效。",
+            "Domain State 是业务事实：订单金额、审批单、产物版本。它由业务服务按规则写入，模型不能直接改——「退款金额不能超过实付」这种不变量必须由领域服务强校验。",
+            "Workflow State 是流程进度：哪个节点在跑、卡在哪、能否重做、等待谁批准。它由图与 Checkpointer 管理。Agent State 是推理上下文：messages、临时计划、当前预算，用完即弃。",
+            "把「大纲必须经主管批准」写进提示词，等于把强一致性交给概率系统：上下文一长或模型一升级，规则就可能悄悄失效。分层的意义不是术语整洁，而是让每类规则有一个唯一的、可测试的落点。",
+            "一个判断规则归属的实用问法：如果这条规则错了，会不会造成资金损失或合规问题？会 → 领域层强校验；只是流程先后 → 工作流状态机；只是表达习惯 → Agent 层。用这一句把几十条规则分完层，再逐层写测试，比在提示词里堆约束可靠得多。",
+            "为什么业务规则不能写进提示词？强一致性交给概率系统，上下文一长或模型一升级，规则就可能悄悄失效；金额与权限必须由领域服务强制。",
+            "分层还要落到数据库：Domain State 用带约束的事务表，Workflow State 用状态机表，Agent State 只留在内存或短期缓存。三者混在一张表里，最容易出现「模型一次更新把审批状态覆盖掉」这类事故。把存储边界写进架构图。",
+            "一个具体失败：把「单笔退款上限 500」写进 system 提示词，上线三个月后提示词扩到两页，模型开始对 800 元退款照批不误。领域层的强校验缺位时，规则再怎么写也挡不住。",
+            "再补一段落地顺序：先把金额与权限类不变量挪进领域服务并补测试，再把流程约束写进状态机，最后才清理提示词里残留的规则描述。顺序反过来，中间态会同时存在两套规则，反而更难排查。"
+          ],
+          "_expansion": true,
+          "_eid": "merged-66"
+        },
+        {
+          "kind": "chapter",
+          "title": "DDD（领域建模）把状态拆成三层",
+          "paras": [
+            "Agent State：这一轮模型上下文，包含 messages、当前工具结果、步数预算——生命周期是「一次执行」，随时可重建。Workflow State：任务进度，包含节点游标、审批状态、版本号、重试次数——生命周期是「一个任务」，必须持久化。Domain State：业务事实，包含订单、金额、客户、产物文件——生命周期是「业务对象本身」，由业务系统持有，不能因为 Agent 重跑就被改写。",
+            "把业务规则塞进提示词的典型症状：提示词里写「超过 5000 元必须走审批」，模型某次没遵守就直接发布了。正确位置是 Domain State 上的规则 + Workflow State 上的节点：金额 > 5000 → 图必定走到 approve 节点，与模型怎么说无关。第 073 讲的 Harness，就是把这类「靠提示词」逐条搬成「靠结构」。"
+          ],
+          "_eid": "deep-066-c0"
+        },
+        {
+          "kind": "chapter",
+          "title": "三层之间的接口只传 id，不传大对象",
+          "paras": [
+            "Agent State 需要产物时，传 artifact_path 而不是整份 20 页内容；Workflow State 需要业务数据时，传 order_id 让领域服务自己查，不要在快照里存一份金额副本。副本会带来两个问题：数据漂移（业务侧改了金额，快照里还是旧的）与权限穿透（能读快照的人顺带看到了不该看的字段）。",
+            "这条约束和第 077 讲 Workspace、第 049 讲四层状态是同一件事：让每层只持有**引用与状态**，事实留在各自的权威来源。检查一下 examples/atlas/workflow.mjs 的 snapshots——里面只有 done、cursor、version，没有任何业务数据，正是这个原则的极简示范。"
+          ],
+          "code": {
+            "title": "快照里只放状态，不放业务副本",
+            "lang": "js",
+            "body": "snapshots.set(runId, {\n  done: ['intake', 'outline'], cursor: 2, version: 3,\n  artifact_refs: ['workspace://r-7/outline@v3.md'],   // 引用，不是内容\n  approval: 'pending'\n})\n// 金额、客户名等由领域服务按 order_id 现查，不进快照",
+            "note": "artifact_refs 带版本，第 069 讲的局部重做才知道下游该用哪一版。"
+          },
+          "_eid": "deep-066-c1"
+        },
+        {
+          "kind": "quiz",
+          "q": "「单笔退款上限 500 元」应该实现在哪一层？",
+          "options": [
+            "system 提示词",
+            "工具描述",
+            "领域服务的强校验",
+            "模型输出的 JSON Schema"
+          ],
+          "answer": 2,
+          "explain": "金额与权限是业务不变量，必须由领域层强制校验，模型只能提出请求。"
+        },
+        {
+          "kind": "table",
+          "title": "规则放哪一层",
+          "headers": [
+            "规则示例",
+            "归属层",
+            "理由"
+          ],
+          "rows": [
+            [
+              "退款额 ≤ 实付",
+              "Domain",
+              "金额不变量"
+            ],
+            [
+              "大纲需主管批准",
+              "Workflow",
+              "流程约束"
+            ],
+            [
+              "回答用中文",
+              "Agent",
+              "表达偏好"
+            ],
+            [
+              "每步记录 usage",
+              "横切",
+              "可观测策略"
+            ]
+          ]
+        },
+        {
+          "kind": "steps",
+          "title": "把规则逐条写成一句话",
+          "steps": [
+            {
+              "title": "把规则逐条写成一句话",
+              "body": "例如退款额 ≤ 实付",
+              "tip": "能写进断言才算清晰"
+            },
+            {
+              "title": "判断它是不是业务不变量",
+              "body": "是 → Domain；流程约束 → Workflow",
+              "tip": "表达偏好才留 Agent"
+            },
+            {
+              "title": "给每层配唯一实现与测试",
+              "body": "领域服务强校验",
+              "tip": "不写进提示词"
+            }
+          ],
+          "_expansion": true,
+          "_eid": "r4-066"
+        },
+        {
+          "kind": "table",
+          "title": "规则归属与违反后的表现",
+          "headers": [
+            "规则",
+            "归属层",
+            "放错后的现象"
+          ],
+          "rows": [
+            [
+              "退款额 ≤ 实付",
+              "Domain",
+              "提示词变长后规则失效"
+            ],
+            [
+              "大纲需主管批准",
+              "Workflow",
+              "模型自行宣布完成"
+            ],
+            [
+              "回答用中文",
+              "Agent",
+              "纯表达偏好，不进领域层"
+            ],
+            [
+              "每步记录 usage",
+              "横切",
+              "账单缺步，无法归因"
+            ]
+          ],
+          "_expansion": true,
+          "_eid": "066-b"
+        },
+        {
+          "kind": "checklist",
+          "id": "wrap-066",
+          "title": "金额类规则落在领域服务",
+          "items": [
+            "金额类规则落在领域服务",
+            "审批类规则落在工作流状态",
+            "表达偏好才留在 Agent 层"
+          ]
+        },
+        {
+          "kind": "callout",
+          "type": "warn",
+          "title": "把金额上限写进提示词",
+          "text": "把金额上限写进提示词，上下文变长或模型升级后规则会悄悄失效；让模型直接改领域对象，等于绕过所有强校验。"
+        }
+      ]
+    },
+    {
+      "no": 67,
+      "slug": "durable-execution",
+      "title": "持久化执行与断点恢复",
+      "level": 4,
+      "time": "40 分钟",
+      "goal": "能让工作流在服务重启后从正确节点继续，且不重复副作用",
+      "prereq": "066",
+      "intro": "持久化执行的难点不是「存下来」，而是「恢复时知道哪些动作已经生效」。",
+      "sections": [
+        {
+          "kind": "prose",
+          "title": "恢复必须知道哪些动作已经生效",
+          "paras": [
+            "流程位置（当前节点与分支）、领域产物引用（哪些页/文件已生成且通过校验）、外部副作用状态（哪封邮件已发、哪笔写操作已提交）。",
+            "第三种最容易被漏掉：恢复时如果重跑已发送的邮件节点，用户会收到两封。解决办法是外部动作统一带幂等键，并在检查点里记录其状态。",
+            "只保存流程位置与产物引用还不够。设想第 3 步发了一封通知邮件，第 5 步服务崩溃：恢复时若从第 5 步继续没问题，但若判断失误重跑了第 3 步，用户会收到两封邮件。",
+            "所以外部动作统一带幂等键，并在检查点里记录其状态；副作用记录与检查点必须放在同一次数据库事务里。两者不一致就会出现「状态已推进、副作用记录却没写」的窗口，恢复时无法判断该跳过还是重做。",
+            "恢复流程：按 thread_id 加载快照 → 读副作用记录 → 把已生效步骤标为 skipped → 从第一个未完成节点继续。任何「从头再跑一遍」的方案在长任务里都不可接受。",
+            "同事务还有一个细节：副作用记录与检查点要用同一个事务 id，方便对账。每天跑一次对账任务，找出「有副作用无检查点」或「有检查点无副作用」的记录，这类不一致通常就是下一次重复执行的源头。把对账结果接进告警。"
+          ],
+          "_expansion": true,
+          "_eid": "merged-67"
+        },
+        {
+          "kind": "chapter",
+          "title": "副作用与状态必须同属一次提交",
+          "paras": [
+            "examples/atlas/workflow.mjs 里有一行关键注释：「副作用记录与状态同属一次提交；重复恢复不会重复执行」。代码里先算 key=`${runId}:${node}:${state.version}`，若 effects 里没有才记录，然后把 done 追加、cursor+1、写 snapshots——三步在同一段同步逻辑里完成。不能先执行副作用、再异步写状态，中间崩溃就会在恢复时重做一遍。",
+            "生产环境要把 effects 与 snapshots 放进同一个数据库事务，或用带唯一约束的副作用表；内存 Map 只是教学版。恢复时 `run(from = 0)` 从快照的 cursor 继续，而不是从 0 开始，所以第 0、1 步的产出不会重算。"
+          ],
+          "code": {
+            "title": "从 cursor 续做，而不是从头重跑",
+            "lang": "js",
+            "body": "async run(from = 0, approved = true) {\n  const state = snapshots.get(runId) || { done: [], cursor: from, version: 1 }\n  for (let i = state.cursor; i < NODES.length; i++) {\n    const node = NODES[i]\n    const key = `${runId}:${node}:${state.version}`\n    if (!effects.has(key)) effects.set(key, { node, at: Date.now() })\n    state.done.push(node); state.cursor = i + 1\n    snapshots.set(runId, { ...state })\n  }\n  return { status: 'completed', done: state.done }\n}",
+            "note": "把 state.cursor 打印出来，就能验证服务「重启」后确实接着第 3 步跑。"
+          },
+          "_eid": "deep-067-c0"
+        },
+        {
+          "kind": "chapter",
+          "title": "断点恢复要验三件事",
+          "paras": [
+            "一是不重复副作用：恢复后 effects 的 key 数量不增加。二是状态连续：done 数组里节点顺序不重复、不缺项。三是配对完整：若断点落在带工具调用的那一轮，messages 里 assistant(tool_calls) 与对应 tool 消息都在（第 051 讲）。三条写成断言，比肉眼比对日志可靠。",
+            "还有一个并发陷阱：同一 runId 被两个 Worker 同时恢复，两边都从 cursor=2 开始，副作用各做一次。做法是给执行器加租约（lease）与版本号（乐观锁），提交快照时带上 version，落后版本直接拒绝。第 071 讲的队列与心跳、第 103 讲的多租户隔离，都建立在这层保护之上。"
+          ],
+          "_eid": "deep-067-c1"
+        },
+        {
+          "kind": "code",
+          "title": "节点执行模板",
+          "lang": "ts",
+          "code": "async function durableNode(task, state) {\n  const key = `${state.run_id}:${task.id}:${state.version}`;\n  const done = await effects.get(key);\n  if (done) return { ...state, skipped: task.id };     // 已生效，直接复用结果\n  const result = await runWithTimeout(task);\n  await db.transaction(async tx => {\n    await effects.put(key, result, tx);                 // 副作用记录\n    await checkpointer.save(task.id, state, tx);       // 状态与副作用同事务\n  });\n  return state;\n}",
+          "note": "副作用记录与检查点同事务，是恢复不重复的关键。"
+        },
+        {
+          "kind": "quiz",
+          "q": "服务在第 5 个节点后崩溃，恢复时最需要避免的是？",
+          "options": [
+            "重新读取提示词",
+            "重复执行已成功的写操作",
+            "重新加载模型",
+            "清空 Trace"
+          ],
+          "answer": 1,
+          "explain": "幂等键 + 同事务记录副作用，让恢复可以安全跳过已生效节点。"
+        },
+        {
+          "kind": "sequence",
+          "title": "崩溃后如何恢复",
+          "actors": "Worker|存储|恢复器",
+          "steps": [
+            {
+              "from": "Worker",
+              "to": "存储",
+              "label": "写副作用记录 + 检查点（同事务）",
+              "kind": "call"
+            },
+            {
+              "from": "Worker",
+              "to": "Worker",
+              "label": "进程崩溃",
+              "kind": "self"
+            },
+            {
+              "from": "恢复器",
+              "to": "存储",
+              "label": "按 thread_id 加载快照",
+              "kind": "call"
+            },
+            {
+              "from": "存储",
+              "to": "恢复器",
+              "label": "返回已生效步骤",
+              "kind": "return"
+            },
+            {
+              "from": "恢复器",
+              "to": "Worker",
+              "label": "跳过已完成节点继续",
+              "kind": "call"
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "title": "崩溃恢复的五个时刻",
+          "headers": [
+            "时刻",
+            "发生了什么",
+            "依赖的数据"
+          ],
+          "rows": [
+            [
+              "1",
+              "写副作用记录 + 检查点（同事务）",
+              "幂等键 + state"
+            ],
+            [
+              "2",
+              "进程崩溃",
+              "无"
+            ],
+            [
+              "3",
+              "按 thread_id 加载快照",
+              "checkpoint"
+            ],
+            [
+              "4",
+              "读已生效步骤",
+              "effects 表"
+            ],
+            [
+              "5",
+              "跳过已完成节点继续",
+              "state.cursor"
+            ]
+          ],
+          "_expansion": true,
+          "_eid": "067-b"
+        },
+        {
+          "kind": "quiz",
+          "q": "检查点与副作用记录为什么必须同事务？",
+          "options": [
+            "为了让崩溃恢复跑得更快",
+            "避免状态推进而副作用漏记",
+            "为了减少检查点的存储占用",
+            "框架文档要求必须放在同事务"
+          ],
+          "answer": 1,
+          "explain": "两者不一致就会产生「重跑已发送邮件」这类事故，事务是最简单的强一致保证。"
+        },
+        {
+          "kind": "callout",
+          "type": "warn",
+          "title": "副作用记录与检查点不同事务",
+          "text": "副作用记录与检查点不同事务，恢复时会重复执行；把已成功的节点从头再跑一遍，是长任务最常见的事故来源。"
+        }
+      ]
+    },
+    {
+      "no": 68,
+      "slug": "human-approval",
+      "title": "人工审批：中断、__interrupt__ 与恢复",
+      "level": 4,
+      "time": "40 分钟",
+      "goal": "能实现可等待、可驳回、可恢复的人工节点，并把它接进前端",
+      "prereq": "067",
+      "intro": "Human-in-the-Loop 不是「在提示词里问一句要不要继续」，而是让图真正停下来，把决定权交给外部系统。",
+      "sections": [
+        {
+          "kind": "prose",
+          "title": "中断载荷里应该带什么",
+          "paras": [
+            "中断恢复最容易漏的是审批意见：只记录 approved=true 不够，还要带上审批人、时间与修改意见，并写回领域状态，否则局部重做时不知道该按哪一版要求改。",
+            "interruptBefore: ['approve'] 让图在审批节点前停下，返回 __interrupt__ 与待审内容。待审载荷至少要有：产物引用、当前版本、申请原因、可选项（批准 / 驳回 / 修改意见）、以及超时后的终态。",
+            "审批通过后用同一个 thread_id 与 Command({ resume: { approved, comment } }) 恢复，而不是新开一次运行。审批结果要写回领域状态，带上审批人、时间与修改意见——只记 approved=true 不够，局部重做时不知道该按哪一版要求改。",
+            "还要设计超时分支：三天没人审批，任务不能永远挂在 working，应有明确终态（expired）与提醒记录。前端展示待审内容时，读的是领域状态与产物 URI，不是模型聊天记录。",
+            "审批 UI 要展示「审批后会发生什么」：列出待执行的节点与不可逆动作，让审批人知道自己在批准什么。只显示一个「通过」按钮，等于把责任推给一个不知情的人。把节点清单从领域状态生成，避免前端硬编码。"
+          ],
+          "_expansion": true,
+          "_eid": "merged-68"
+        },
+        {
+          "kind": "chapter",
+          "title": "一次中断与恢复的完整交互",
+          "paras": [
+            "调用 createWorkflow('r-7').run(0, false)：走到 approve 节点时，把 interrupted={ node:'approve', payload:{ outline:'待审大纲 v1' } } 存下，快照记 cursor=2，返回 { status:'interrupted', interrupt }。前端据此渲染待办卡片并展示大纲。几小时后用户点通过，调用 resume({ approved:true, comment:'可以' })，返回 { thread_id:'r-7', approved, comment, from:2 }，执行器再用 run(2, true) 续做。",
+            "「可驳回」同样重要：resume({ approved:false }) 后不能只是从 approve 往下走，而要按驳回理由回到 outline 重做（第 069 讲的局部重做）。「可恢复」还要求中断本身可查询：只存在进程内存里的 interrupted 指针，服务一重启待办就消失了——生产里必须持久化，并带过期时间与负责人。"
+          ],
+          "code": {
+            "title": "中断、恢复、驳回三条路径",
+            "lang": "js",
+            "body": "const wf = createWorkflow('r-7')\nconst r1 = await wf.run(0, false)   // -> interrupted at approve, cursor=2\nconst r2 = wf.resume({ approved: true, comment: '通过' })  // { from: 2 }\nawait wf.run(r2.from, true)         // 从 generate 继续，不重做 outline\n// 驳回：wf.resume({ approved: false }) + wf.redo('outline', '补充成本页')",
+            "note": "resume() 在没有中断时会抛 NOTHING_TO_RESUME——重复点击不会静默产生第二次提交。"
+          },
+          "_eid": "deep-068-c0"
+        },
+        {
+          "kind": "chapter",
+          "title": "把人工节点接进前端的四项数据",
+          "paras": [
+            "前端需要：待办是什么（interrupt.payload）、当前进度（done / cursor）、可执行动作列表（通过 / 驳回 / 带意见重做）、以及超时策略（多久无人处理自动升级）。少第一项，审批人只能盲点；少第三项，驳回只能靠备注文字表达，系统不知道该回哪个节点。",
+            "事件侧用 STATE_DELTA 把 working → input-required 与 input-required → working 两次迁移都推给前端，并带 run_id 与 step；断线时 replay(from) 补齐。第 088 讲的 AG-UI 事件流、第 071 讲的通知，都是这套数据的传输层。"
+          ],
+          "_eid": "deep-068-c1"
+        },
+        {
+          "kind": "agentloop",
+          "title": "带人工节点的执行轨迹",
+          "budget": 8,
+          "steps": [
+            {
+              "kind": "action",
+              "label": "生成大纲",
+              "detail": "产物写入 Workspace，等待审核"
+            },
+            {
+              "kind": "human",
+              "label": "interruptBefore: approve",
+              "detail": "图暂停，返回 __interrupt__ 与待审内容"
+            },
+            {
+              "kind": "observation",
+              "label": "主管批准并附修改意见",
+              "detail": "外部系统以 thread_id 恢复执行"
+            },
+            {
+              "kind": "replan",
+              "label": "只重做受影响的两个章节",
+              "detail": "已完成页面保留"
+            },
+            {
+              "kind": "final",
+              "label": "导出文件",
+              "detail": "流程结束，状态归档"
+            }
+          ]
+        },
+        {
+          "kind": "code",
+          "title": "中断与恢复",
+          "lang": "ts",
+          "code": "const app = graph.compile({ checkpointer, interruptBefore: ['approve'] });\nconst first = await app.invoke({ ...input }, { configurable: { thread_id } });\nif (first.__interrupt__) return renderApprovalUI(first.__interrupt__.value);\n\n// 审批通过后，用同一个 thread_id 继续，而不是新开一次运行\nconst resumed = await app.invoke(\n  new Command({ resume: { approved: true, comment } }),\n  { configurable: { thread_id } }\n);",
+          "note": "审批结果必须写回领域状态，并留下谁在何时批准了什么。"
+        },
+        {
+          "kind": "fill",
+          "tpl": "恢复执行必须带上同一个 ___；中断返回的待审内容通常放在 ___ 字段里。",
+          "answers": "thread_id|__interrupt__",
+          "hint": "一个是隔离键，一个是中断载荷",
+          "explain": "两者配合才能让「等待」成为状态而不是轮询。"
+        },
+        {
+          "kind": "steps",
+          "title": "在 approve 前设 interrupt",
+          "steps": [
+            {
+              "title": "在 approve 前设 interruptBefore",
+              "body": "返回 __interrupt__ 与待审载荷",
+              "tip": "载荷含版本与可选项"
+            },
+            {
+              "title": "等审批结果并写回领域状态",
+              "body": "带审批人、时间、意见",
+              "tip": "只记 approved 不够"
+            },
+            {
+              "title": "用同一 thread_id 恢复",
+              "body": "设超时 expired 终态",
+              "tip": "不要新开一次运行"
+            }
+          ],
+          "_expansion": true,
+          "_eid": "r4-068"
+        },
+        {
+          "kind": "table",
+          "title": "审批节点的四种结局",
+          "headers": [
+            "结局",
+            "状态变更",
+            "后续动作"
+          ],
+          "rows": [
+            [
+              "批准",
+              "awaiting_approval → generating",
+              "按意见局部重做或继续"
+            ],
+            [
+              "驳回",
+              "→ draft",
+              "只重跑受影响节点"
+            ],
+            [
+              "超时",
+              "→ expired",
+              "发提醒并归档"
+            ],
+            [
+              "撤销授权",
+              "→ canceled",
+              "释放资源并留审计"
+            ]
+          ],
+          "_expansion": true,
+          "_eid": "068-b"
+        },
+        {
+          "kind": "checklist",
+          "title": "人工节点验收",
+          "items": [
+            "中断时返回待审内容而非空响应",
+            "恢复带同一 thread_id",
+            "审批人/时间/意见写入领域状态",
+            "驳回后只重做受影响节点",
+            "超时未审批有明确终态与提醒"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 69,
+      "slug": "redo-version",
+      "title": "局部重做、版本控制与产物契约",
+      "level": 4,
+      "time": "35 分钟",
+      "goal": "能设计带版本的产物结构，使局部修改不牵动全局",
+      "prereq": "068",
+      "intro": "长任务的价值来自中间产物可复用。产物如果没有稳定契约，就只能整份重来。",
+      "sections": [
+        {
+          "kind": "prose",
+          "title": "产物契约让只改第 7 页成为可能",
+          "paras": [
+            "每个产物带 id、type、version、depends_on、status、review_state 与 storage_uri。节点之间通过契约引用，而不是把全文塞进消息。",
+            "局部重做时按依赖图找出受影响的下游产物，只把这些标记为 stale 并重跑；未受影响的产物保留原版本，审批状态也要按规则决定是否失效。",
+            "一次 stale 传播的具体计算：大纲 v2 的第 2 节改动，依赖图上挂了 slide-04、slide-05、summary-v1 三个下游；其中 summary 只依赖全局指标，不受该节影响，于是只把两个 slide 标为 stale 并重跑，summary 保留。产物表变成 slide-04 v4 / slide-05 v4 / summary v1。",
+            "局部重做发起时生成新的 idempotencyKey：`run-1:slide-04:v4`。若服务在重做中途重启，恢复时读副作用记录发现该 key 已有结果，就直接复用，不会把同一页生成两遍。这份依赖图必须和产物一起版本化，否则换一版大纲后 stale 标记会算错。",
+            "依赖图要防环：新增 depends_on 时跑一次环检测，环会让 stale 标记无限传播。把依赖图当作代码一样做校验，并在导入时断言每个 depends_on 指向的产物真实存在。图脏了，局部重做会比全量重跑更危险。",
+            "一个具体失败：依赖图漏了一条边，改大纲第 2 节时没把 summary 标 stale，导出的是「新大纲 + 旧摘要」的混合报告，而且所有断言都通过了。"
+          ],
+          "_expansion": true,
+          "_eid": "merged-69"
+        },
+        {
+          "kind": "chapter",
+          "title": "改第 7 页，不要重新生成 20 页",
+          "paras": [
+            "examples/atlas/workflow.mjs 的 redo(slideId, instruction) 做了三件事：把 version 加 1、记下 redo:[slideId] 与 instruction、返回一个带新版本的 idempotencyKey=`${runId}:${slideId}:${version}`。于是下游只重做第 7 页，其他 19 页沿用原产物，既省 95% 的生成成本，也保住了已审批内容不被悄悄改动。",
+            "产物契约要写清：每个产物有 id、version、produced_by_node、input_refs（用了哪些上游产物版本）、schema。缺 input_refs，就无法判断「上游第 3 页改了之后，第 7 页要不要跟着重做」；缺 version，前端缓存会一直展示旧版。"
+          ],
+          "code": {
+            "title": "带版本的产物契约",
+            "lang": "json",
+            "body": "{ \"artifact_id\": \"slide-07\", \"version\": 4,\n  \"produced_by_node\": \"generate\",\n  \"input_refs\": [\"workspace://r-7/outline@v3.md\", \"dataset://sales@2026Q4\"],\n  \"status\": \"approved\", \"schema\": \"slide/v1\" }",
+            "note": "input_refs 让「哪些下游受影响」变成可计算的依赖查询，而不是靠人记。"
+          },
+          "_eid": "deep-069-c0"
+        },
+        {
+          "kind": "chapter",
+          "title": "局部重做的边界判定",
+          "paras": [
+            "三类改动对应三种范围：只改文案 → 重做该页；改了大纲结构 → 重做受影响的页组（按 input_refs 反查）；改了数据源 → 所有引用该数据集的页与图表都要重算。把这三种写成 enumerated action，别让模型自由决定「要不要全量重来」。",
+            "一个真实故障：用户只要求把标题改两个字，系统却全量重新生成，原因是产物没有版本与依赖信息，代码无法判断影响范围，只好保守重来。第 093 讲「每个数字可追溯」也依赖 input_refs：图表里的数值必须能追到某次计算，而不是模型随手写的。"
+          ],
+          "_eid": "deep-069-c1"
+        },
+        {
+          "kind": "code",
+          "title": "产物契约",
+          "lang": "ts",
+          "code": "type Artifact = {\n  id: string; type: 'outline' | 'slide' | 'report'; version: number;\n  depends_on: string[]; status: 'draft' | 'approved' | 'stale';\n  uri: string; review: { by: string; at: number; decision: string }[];\n};\nfunction markStale(rootId: string, all: Artifact[]) {\n  const affected = descendants(rootId, all);\n  return all.map(a => affected.has(a.id) ? { ...a, status: 'stale' } : a);\n}",
+          "note": "审批状态与产物版本一起管理，才能回答「这版是谁批准的」。"
+        },
+        {
+          "kind": "quiz",
+          "q": "改动大纲第 2 节后，最合理的处理是？",
+          "options": [
+            "把全部页面重新生成一遍",
+            "标记受影响页面为 stale 并重跑",
+            "只调整提示词里的配色要求",
+            "删除所有历史版本重来"
+          ],
+          "answer": 1,
+          "explain": "依赖图让重做范围可控；保留历史版本才能回溯与比较。"
+        },
+        {
+          "kind": "callout",
+          "type": "idea",
+          "title": "版本不是日志",
+          "text": "产物版本要能回答「这版是谁批准的、依赖了哪些输入、和上一版差在哪」。只保存最新内容、把历史写进聊天记录，会在第一次返工追问时彻底失效。"
+        },
+        {
+          "kind": "steps",
+          "title": "查依赖图找受影响下游",
+          "steps": [
+            {
+              "title": "查依赖图找受影响下游",
+              "body": "标 stale 而非删记录",
+              "tip": "产物保留旧版本"
+            },
+            {
+              "title": "生成新的 idempotencyKey",
+              "body": "runId + slideId + version",
+              "tip": "恢复时复用结果"
+            },
+            {
+              "title": "断言只重跑了受影响节点",
+              "body": "比对 Trace 的 artifact.created",
+              "tip": "历史版本可回溯"
+            }
+          ],
+          "_expansion": true,
+          "_eid": "r4-069"
+        },
+        {
+          "kind": "table",
+          "title": "Artifact 字段与它支撑的操作",
+          "headers": [
+            "字段",
+            "支撑",
+            "缺失后果"
+          ],
+          "rows": [
+            [
+              "id / version",
+              "回溯与比较",
+              "无法回答「这版谁批的」"
+            ],
+            [
+              "depends_on",
+              "标记受影响子图",
+              "漏标 stale，交付旧结果"
+            ],
+            [
+              "status",
+              "审批与返工",
+              "无法判断能否导出"
+            ],
+            [
+              "uri",
+              "产物外置",
+              "全文进消息撑爆预算"
+            ],
+            [
+              "review[]",
+              "合规取证",
+              "审批链断裂"
+            ]
+          ],
+          "_expansion": true,
+          "_eid": "069-b"
+        },
+        {
+          "kind": "table",
+          "title": "Artifact 的最小字段",
+          "headers": [
+            "字段",
+            "示例",
+            "为什么需要"
+          ],
+          "rows": [
+            [
+              "id / version",
+              "slide-07 / v3",
+              "局部重做与回溯"
+            ],
+            [
+              "depends_on",
+              "outline-v2",
+              "标记受影响子图"
+            ],
+            [
+              "status",
+              "draft / approved / stale",
+              "审批与返工状态"
+            ],
+            [
+              "uri",
+              "ws://runs/r1/out/s7.md",
+              "产物外置，消息只放引用"
+            ]
+          ]
+        },
+        {
+          "kind": "callout",
+          "type": "warn",
+          "title": "只保存最新内容",
+          "text": "只保存最新内容，返工时无法回答「这版是谁批准的」；依赖图缺一条边，就会漏标 stale、把旧结果当新结果交付。"
+        },
+        {
+          "kind": "knowledge",
+          "title": "产物是一等公民",
+          "points": [
+            "产物带 id / version / depends_on",
+            "局部重做按依赖图标记 stale",
+            "审批状态随版本一起管理"
+          ],
+          "pitfalls": [
+            "只保存最新内容"
+          ],
+          "summary": "产物是一等公民，不是聊天记录的附件。"
+        }
+      ]
+    },
+    {
+      "no": 70,
+      "slug": "idempotent-compensation",
+      "title": "幂等、补偿事务与失败续做",
+      "level": 5,
+      "time": "40 分钟",
+      "goal": "能为跨多个系统的长任务设计补偿路径",
+      "prereq": "069",
+      "intro": "分布式长任务没有全局事务，只有「每一步都能撤销或跳过」的工程约定。",
+      "sections": [
+        {
+          "kind": "prose",
+          "title": "先给每个动作标可撤销级别",
+          "paras": [
+            "邮件、支付、对外发布这类动作无法真正回滚，只能在发之前加人工确认与冷静期，并把「更正」设计成一个显式业务动作。",
+            "失败续做时先读副作用记录，把已生效步骤标为 skipped，再从第一个未完成节点继续；任何「从头再跑一遍」的方案在长任务里都不可接受。",
+            "给不可撤销动作加一段冷静期：通知邮件进入 `pending_send` 状态后等 10 分钟才真正发出，期间用户或主管可以在任务页取消；状态机里 canceled 是一个显式终态，不是把记录删掉。发出之后若要更正，走的是 `correction` 这个独立业务动作，带自己的编号与幂等键，不复用原发送记录。",
+            "配套还要有一条「谁在什么时间看到了待发内容」的审计记录。否则争议出现时，你无法区分「系统擅自发了」和「人看过并放行」。冷静期不是拖延，而是把不可逆动作变成可干预的流程。",
+            "补偿流程要有三条独立回归用例：正向全部成功时不触发任何补偿；第 3 步失败时只冲正前两步且冲正请求带自己的编号；冲正接口超时后重跑恢复流程，断言反向流水只有一条。三条都自动跑过，才敢把补偿写进状态机，而不是留在文档里当设计说明。",
+            "一个常被问到的区别：Saga 的补偿是「新做一笔反向业务动作」，数据库事务回滚是「撤销尚未提交的修改」。前者已经对外可见，必须留痕并可被审计；后者对外不可见。所以邮件发出后的更正要单独编号、单独记审计，不能复用原发送记录的事务 id。把这条写进评审清单，能挡住一半补偿实现里的错误。",
+            "补偿动作本身也要幂等：冲正请求重试两次不能产生两笔反向流水。给每个补偿动作单独编号，并在领域状态里记录「已补偿」，这样恢复时不会重复冲正。",
+            "补偿事务最容易被写错的地方，是把「撤销」当成「删除」。邮件发出去后无法删除，只能发更正说明；订单创建后可以取消，但要保留取消记录。设计时长任务先把每个动作标成「可删除 / 可冲正 / 不可撤销」三类，第三类必须在执行前加人工确认。",
+            "补偿动作也要纳入监控：统计每日冲正次数与失败率，突增通常说明上游有个工具开始频繁失败。把补偿当成一等业务指标，而不是异常日志里的一条，才能更早发现系统性问题。"
+          ],
+          "_expansion": true,
+          "_eid": "merged-70"
+        },
+        {
+          "kind": "chapter",
+          "title": "Saga（补偿事务）在长任务里怎么落地",
+          "paras": [
+            "跨三个系统的任务：① 创建草稿（可删）② 发送通知（不可撤销）③ 扣减配额（可冲正）。第 3 步失败时，不能「回滚数据库事务」因为跨系统，只能按补偿动作逐个反向：删除草稿 → 冲正配额 → 发送更正通知。补偿是**新的业务动作**，不是撤销，因此同样要带幂等键、同样要记审计。",
+            "设计时要给每个正向动作预先写清补偿动作与补偿前提。② 的补偿是「发一封更正邮件」，前提是原邮件确实发出去了——所以第 ② 步必须先落一条不可变的状态记录，再执行发送，否则补偿时无法判断该不该发。这正是第 021 讲「重试 / 重复调用 / 补偿三者不同」在长任务尺度上的展开。"
+          ],
+          "code": {
+            "title": "正向动作与补偿动作成对定义",
+            "lang": "js",
+            "body": "const STEPS = [\n  { do: 'create_draft',  undo: 'delete_draft' },\n  { do: 'send_notice',   undo: 'send_correction', requiresReceipt: true },\n  { do: 'debit_quota',   undo: 'credit_quota' }\n]\nasync function compensate(fromIndex, ctx) {\n  for (let i = fromIndex; i >= 0; i--)\n    await runOnce(STEPS[i].undo, { ...ctx, idempotencyKey: `${ctx.runId}:undo:${i}` })\n}",
+            "note": "逆序补偿 + 每个 undo 自带幂等键；失败续做时可以安全重复调用 compensate。"
+          },
+          "_eid": "deep-070-c0"
+        },
+        {
+          "kind": "chapter",
+          "title": "失败续做不等于从头重来",
+          "paras": [
+            "第 4 步失败后，正确动作是：保留 1–3 的已完成产物、记录 last_error 与 attempt、按第 047 讲的策略表决定重试或补偿、从 cursor=3 续做。把整个任务标记为失败并让用户重新提交，等于把幂等、补偿、快照这三套机制全废掉。",
+            "验证方式：人为让第 4 步抛错两次再放行，断言最终 effects 里第 1–3 步各只有一条记录、cursor 正确、补偿动作没有误触发。examples/atlas/run.mjs 的「任务状态机与断线重放」断言覆盖的正是这一组性质。"
+          ],
+          "_eid": "deep-070-c1"
+        },
+        {
+          "kind": "table",
+          "title": "Saga 式补偿",
+          "headers": [
+            "步骤",
+            "正向动作",
+            "补偿动作"
+          ],
+          "rows": [
+            [
+              "1",
+              "创建草稿",
+              "标记草稿作废"
+            ],
+            [
+              "2",
+              "占用导出队列",
+              "释放队列槽位"
+            ],
+            [
+              "3",
+              "发送通知",
+              "发送更正通知（不可真撤销）"
+            ],
+            [
+              "4",
+              "归档到业务系统",
+              "按幂等键冲正"
+            ]
+          ]
+        },
+        {
+          "title": "三类动作的撤销能力",
+          "headers": [
+            "动作",
+            "能否撤销",
+            "替代方案"
+          ],
+          "rows": [
+            [
+              "创建草稿",
+              "能",
+              "标记作废"
+            ],
+            [
+              "占用队列",
+              "能",
+              "释放槽位"
+            ],
+            [
+              "发出通知",
+              "不能",
+              "更正通知"
+            ]
+          ],
+          "kind": "table",
+          "_expansion": true,
+          "_eid": "r3t-070"
+        },
+        {
+          "kind": "quiz",
+          "q": "第 3 步邮件已发、第 4 步归档失败，正确恢复是？",
+          "options": [
+            "从步骤 1 完整重跑一次",
+            "跳过已完成步骤并从 4 继续",
+            "把先前发出的邮件撤回删除",
+            "提高第 4 步的重试次数上限"
+          ],
+          "answer": 1,
+          "explain": "已生效的不可撤销动作只能补偿或说明，不能假装没发生。"
+        },
+        {
+          "kind": "table",
+          "title": "四步 Saga 的正向与补偿",
+          "headers": [
+            "步骤",
+            "正向动作",
+            "补偿动作",
+            "可撤销级别"
+          ],
+          "rows": [
+            [
+              "1",
+              "创建草稿",
+              "标记草稿作废",
+              "可删除"
+            ],
+            [
+              "2",
+              "占用导出队列",
+              "释放队列槽位",
+              "可冲正"
+            ],
+            [
+              "3",
+              "发送通知",
+              "发送更正通知",
+              "不可撤销"
+            ],
+            [
+              "4",
+              "归档到业务系统",
+              "按幂等键冲正",
+              "可冲正"
+            ]
+          ],
+          "_expansion": true,
+          "_eid": "070-b"
+        },
+        {
+          "kind": "checklist",
+          "id": "accept-070",
+          "title": "能把每个动作标为可删除 / 可冲正 / 不可",
+          "items": [
+            "能把每个动作标为可删除 / 可冲正 / 不可撤销",
+            "恢复时跳过已生效步骤而不是从头重跑",
+            "不可撤销动作前有人工确认与更正流程"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 71,
+      "slug": "long-task",
+      "title": "长任务编排：队列、超时、心跳与通知",
+      "level": 4,
+      "time": "35 分钟",
+      "goal": "能把长任务放进可靠队列，并让用户始终知道进展",
+      "prereq": "070",
+      "intro": "长任务不能挂在 HTTP 请求上。队列、心跳、超时与通知，是它从 Demo 走向可用的四块基础设施。",
+      "sections": [
+        {
+          "kind": "prose",
+          "title": "长任务挂在 HTTP 请求上会怎样",
+          "paras": [
+            "长任务的时序图里，重点不是箭头多，而是「API 什么时候把 run_id 还给用户」。抓住这一点，队列与心跳的必要性就清楚了。",
+            "把时间参数分层写清楚：Worker 租约 30 秒，每 10 秒续约一次；队列在租约超时 15 秒后重派，也就是约 45 秒；单次工具超时 20 秒，网关超时 60 秒。这样工具先失败、网关后断、队列最后重派，三者的顺序不会颠倒。",
+            "进度事件用递增 seq 编号：`{ seq: 12, type: 'NODE_START', node: 'generate', at: ... }`。断线重连时客户端带上最后收到的 seq，服务端按游标补发，而不是重放全部历史。把最后心跳时间写进任务状态，超过 30 秒未更新就触发值班告警。",
+            "任务状态机可以有七个状态：queued、leased、running、waiting_human、succeeded、failed、canceled。每个状态都要有进入条件与退出动作：leased 必须带租约到期时间，waiting_human 必须带审批人 id，canceled 必须释放资源并留审计。把状态枚举定下来，前端就知道该渲染进度条、审批弹窗还是失败重试入口，而不是靠猜字符串。",
+            "队列里最常见的时间参数错误，是把「租约超时」和「任务超时」混成一个值。租约超时只说明 Worker 可能挂了，任务本身可能还要跑 20 分钟；两者分开，重派时才不会把一个正常长任务重复执行。配置里至少要有 lease_ttl、heartbeat_interval、task_timeout、gateway_timeout 四个独立数字。",
+            "进度事件要区分「节点开始」与「节点完成」：只有完成事件会让用户以为任务推进了，而开始事件配合心跳才能区分「真的在跑」和「卡住了」。把最后心跳时间写进任务状态，超时未更新就触发告警。",
+            "队列还要防重复入队：同一个 run_id 重复提交必须命中同一幂等键。给入队接口加一条断言，模拟用户连点两次提交，断言队列里只有一条任务。这条测试成本很低，却能挡住一类非常常见的事故。",
+            "再补一段可观测设计：任务看板至少要显示 queued / leased / running / waiting_human 四种状态的时长分布。长时间停在 leased 说明 Worker 续约有问题，停在 waiting_human 说明审批流程卡住了；两类问题对应完全不同的值班动作。"
+          ],
+          "_expansion": true,
+          "_eid": "merged-71"
+        },
+        {
+          "kind": "chapter",
+          "title": "队列、租约、心跳、超时各防哪类故障",
+          "paras": [
+            "队列防「瞬时高峰把 Worker 打垮」；租约防「一个任务被两个 Worker 同时执行」；心跳防「Worker 假死但任务永远占着不释放」；超时防「某个下游挂住导致任务永久卡在 working」。四者缺一，长任务都会以不同方式变成僵尸任务。",
+            "状态与事件要同时更新：Worker 领取时 emit STATE_DELTA(submitted→working) 并写租约过期时间；每 30s 续约并 emit 一次心跳；租约到期而其他 Worker 接手时，先按第 067 讲查 effects 再决定续做。第 103 讲的 SRE 部分会把这些机制映射到具体 SLO。"
+          ],
+          "_eid": "deep-071-c0"
+        },
+        {
+          "kind": "chapter",
+          "title": "让用户始终知道进展",
+          "paras": [
+            "通知策略按状态枚举设计：submitted 显示排队位次；working 每完成一个节点推一次进度（不是每个 token 都推，否则用户被刷屏）；input-required 推待办并带超时提醒；failed 推失败原因与可执行的重试入口；completed 推产物链接。每条通知都带 run_id，点进去能看到完整事件流。",
+            "断线补偿用 events.mjs 的 replay(from)：前端记住最后收到的 step，重连后只拉增量，避免整条事件重放导致界面闪烁。`replay(from = 0) { return events.filter(e => e.step >= from) }` 这行代码就是全部实现，但要求 step 全局递增且持久存储，不能每次重连重置。"
+          ],
+          "code": {
+            "title": "按游标补事件，而不是全量重放",
+            "lang": "js",
+            "body": "const bus = createTaskBus('r-7')\nbus.submit({ task: '季度汇报' }).transition('working').toolStart('fetch_sales', 'c1')\nconst missed = bus.replay(3)   // 客户端只收 step >= 3 的增量\nbus.summary()                  // { state, eventCount, types } 用于核对状态与事件是否一致",
+            "note": "summary() 里的 state 与最后一条 STATE_DELTA.to 必须相等，这是第 088 讲的重放断言。"
+          },
+          "_eid": "deep-071-c1"
+        },
+        {
+          "kind": "sequence",
+          "title": "一次长任务的状态流转",
+          "actors": "前端|API|队列|Worker|通知",
+          "steps": [
+            {
+              "from": "前端",
+              "to": "API",
+              "label": "提交任务，立即返回 run_id",
+              "kind": "call"
+            },
+            {
+              "from": "API",
+              "to": "队列",
+              "label": "入队（带幂等键）",
+              "kind": "call"
+            },
+            {
+              "from": "队列",
+              "to": "Worker",
+              "label": "领取并续约租约",
+              "kind": "call"
+            },
+            {
+              "from": "Worker",
+              "to": "前端",
+              "label": "心跳与进度事件",
+              "kind": "return"
+            },
+            {
+              "from": "Worker",
+              "to": "通知",
+              "label": "完成 / 需审批 / 失败",
+              "kind": "call"
+            }
+          ],
+          "caption": "前端订阅的是状态事件，而不是等一个长连接响应"
+        },
+        {
+          "kind": "checklist",
+          "title": "长任务必备",
+          "items": [
+            "任务入队带幂等键",
+            "Worker 有租约与心跳，超时可重派",
+            "每个节点有独立超时",
+            "进度事件可查询且可回放",
+            "失败有明确终态与通知",
+            "用户可取消，取消要能中断图"
+          ]
+        },
+        {
+          "kind": "steps",
+          "title": "API 立即返回 run_id",
+          "steps": [
+            {
+              "title": "API 立即返回 run_id",
+              "body": "任务入队带幂等键",
+              "tip": "不要挂在请求里"
+            },
+            {
+              "title": "Worker 领取并续约租约",
+              "body": "心跳写进状态",
+              "tip": "租约 30s、心跳 10s"
+            },
+            {
+              "title": "断线按 seq 补事件",
+              "body": "失败给终态与通知",
+              "tip": "取消写成领域状态"
+            }
+          ],
+          "_expansion": true,
+          "_eid": "r4-071"
+        },
+        {
+          "kind": "quiz",
+          "q": "Worker 崩溃但任务没完成，靠什么恢复？",
+          "options": [
+            "让用户重新提交",
+            "租约超时后队列重派，配合检查点续做",
+            "提高模型温度",
+            "重启整个服务"
+          ],
+          "answer": 1,
+          "explain": "租约 + 检查点是长任务可靠性的标准组合。"
+        },
+        {
+          "kind": "table",
+          "title": "取消与失败都要有明确终态",
+          "headers": [
+            "事件",
+            "错误做法",
+            "正确做法"
+          ],
+          "rows": [
+            [
+              "用户取消",
+              "kill 进程",
+              "写领域状态，Worker 下个检查点退出并释放租约"
+            ],
+            [
+              "Worker 崩溃",
+              "让用户重新提交",
+              "租约超时重派 + 检查点续做"
+            ],
+            [
+              "工具超时",
+              "无限重试",
+              "独立超时 + 熔断 + 队列隔离"
+            ],
+            [
+              "任务失败",
+              "静默结束",
+              "终态 + 通知 + 恢复入口"
+            ]
+          ],
+          "_expansion": true,
+          "_eid": "071-b"
+        },
+        {
+          "kind": "callout",
+          "type": "warn",
+          "title": "取消也要幂等",
+          "text": "用户点取消时，可能已有 Worker 领取了任务。取消要写成领域状态并让 Worker 在下一个检查点主动退出，同时释放租约；直接 kill 进程只会留下半截状态。"
+        },
+        {
+          "kind": "checklist",
+          "id": "accept-071",
+          "title": "入队带幂等键",
+          "items": [
+            "入队带幂等键、Worker 有租约与心跳",
+            "取消写成领域状态而非 kill 进程",
+            "失败有明确终态与通知"
+          ]
+        }
+      ]
+    },
+    {
+      "no": 72,
+      "slug": "ppt-pipeline",
+      "title": "阶段综合：AI 演示文稿流水线",
+      "level": 5,
+      "time": "55 分钟",
+      "goal": "交付一条可暂停、可审核、可局部重做、可失败续做的完整流水线",
+      "prereq": "065–071",
+      "intro": "把 DDD、持久化、HITL、产物版本、补偿与队列装进一个真实项目：从一句话需求到可导出的演示文稿。",
+      "sections": [
+        {
+          "kind": "prose",
+          "title": "八步流水线里 run_id 串起什么",
+          "paras": [
+            "验收时盯住一条主线索：run_id 贯穿立项、审核、局部重做与导出，任何一步都能回答「现在卡在哪个状态、上一版是谁批准的」。这条线断了，流水线就退化成一串各自为政的脚本。",
+            "八步流水线每一步都该留一条可查询的事件：立项 project.created、大纲 artifact.created(v1)、审核 interrupt.requested / resume.approved、样板页 artifact.created(v1)、并行生成 node.start ×N、一致性检查 review.failed / artifact.stale、导出 artifact.exported、归档 run.finished。",
+            "用这份事件清单做回归：断言「只改第 7 页」时没有出现 artifact.created 的其它页面版本，也没有出现第二次 interrupt.requested。事件齐了，流水线是否真的「局部」重做，就可以用程序判定，而不是靠看输出猜。",
+            "并行生成那一层还要限制失败扩散：单页失败只把该页标 stale，不阻断其它页；但若样板页失败，整批都应暂停等待新样板。把这两种失败策略写成显式规则，而不是统一 catch 后重试全部。"
+          ],
+          "_expansion": true,
+          "_eid": "merged-72"
+        },
+        {
+          "kind": "chapter",
+          "title": "把五个节点串成一条可交付流水线",
+          "paras": [
+            "intake：校验输入、生成 runId、写初始快照。outline：拉数据并生成大纲，产物写 Workspace 并登记 version。approve：中断等待人工，payload 带大纲链接。generate：按大纲逐页生成，每页产物带 input_refs。export：导出、跑数字可追溯校验、emit RUN_FINISHED。五步都能在 workflow.mjs 里找到对应位置。",
+            "贯穿检验的四条能力：可暂停（approve 中断）、可审核（payload 与审批记录）、可局部重做（redo + version）、可失败续做（cursor + effects）。把第 065–071 讲分别对应到其中一个，就能确认这一阶段不是七篇独立文章，而是同一条流水线的七个视角。"
+          ],
+          "_eid": "deep-072-c0"
+        },
+        {
+          "kind": "chapter",
+          "title": "端到端验收的六条检查",
+          "paras": [
+            "① run(0,false) 返回 interrupted 且 cursor 停在 approve；② resume 后从 cursor 续做，前两步 effects 不增加；③ redo 只标记一页并让 version+1；④ 人为在第 4 步失败两次，续做后无重复副作用；⑤ replay(3) 只返回增量事件且最后一个 STATE_DELTA 与 summary().state 一致；⑥ 导出文件里每个数字都能追到一次计算（第 093 讲）。",
+            "六条都过，再把同样的输入喂给 examples/atlas/eval.mjs 的 gate() 做质量与成本门禁。到这里 Atlas 已经具备「能跑、能停、能改、能续、能审计」五个性质，第 104 讲的结课验收只是把 L9–L12 的能力再叠加上去。"
+          ],
+          "code": {
+            "title": "一条命令复跑本阶段断言",
+            "lang": "bash",
+            "body": "node examples/atlas/run.mjs\n# 与 L8 直接相关：任务状态机与断线重放 / 人工审批中断与恢复 / 局部重做版本 / 副作用幂等",
+            "note": "完整 14 条断言清单见 examples/atlas/README.md；全部无需密钥与网络。"
+          },
+          "_eid": "deep-072-c1"
+        },
+        {
+          "kind": "steps",
+          "title": "八步流水线",
+          "steps": [
+            {
+              "title": "1 · 立项",
+              "body": "创建 Project 领域对象，写入 run_id 与预算",
+              "tip": "业务对象先于任何模型调用"
+            },
+            {
+              "title": "2 · 大纲",
+              "body": "生成结构化大纲，产物 version=1",
+              "tip": "大纲是独立产物，不是一段聊天记录"
+            },
+            {
+              "title": "3 · 人工审核",
+              "body": "interruptBefore 等待批准或修改意见",
+              "tip": "审批结果写回领域状态"
+            },
+            {
+              "title": "4 · 样板页",
+              "body": "先做一页确定视觉锚点",
+              "tip": "样板通过后再并行，避免整批返工"
+            },
+            {
+              "title": "5 · 并行生成",
+              "body": "其余页面按产物契约并行产出",
+              "tip": "每页独立版本，失败只影响自己"
+            },
+            {
+              "title": "6 · 一致性检查",
+              "body": "Reviewer 校验术语、页数、引用",
+              "tip": "不合格页标记 stale 并局部重做"
+            },
+            {
+              "title": "7 · 导出",
+              "body": "生成文件并写回产物存储",
+              "tip": "导出是幂等写操作"
+            },
+            {
+              "title": "8 · 归档与通知",
+              "body": "状态置终态，发送完成事件",
+              "tip": "失败也要有明确终态与恢复入口"
+            }
+          ]
+        },
+        {
+          "kind": "code",
+          "title": "局部重做的入口",
+          "lang": "ts",
+          "code": "async function redo(runId: string, slideId: string, instruction: string) {\n  const state = await checkpointer.load(runId);\n  const affected = markStale(slideId, state.artifacts);\n  const next = { ...state, version: state.version + 1, instruction, artifacts: affected };\n  await queue.enqueue({ runId, from: slideId, idempotencyKey: `${runId}:${slideId}:${next.version}` });\n  return { runId, version: next.version, affected: affected.filter(a => a.status === 'stale').length };\n}",
+          "note": "局部重做是新版本的一次新执行，不是修改历史结果。"
+        },
+        {
+          "kind": "exercise",
+          "title": "动手：写三个回归场景",
+          "task": "用 stub 模型复现：① 大纲被驳回后局部修改；② 第 5 页生成超时后失败续做；③ 服务重启后审批状态不丢失。断言各自的重跑节点数与最终产物版本。",
+          "hints": [
+            "固定 stub 输出才能稳定断言",
+            "检查幂等键是否被复用"
+          ],
+          "solution": "三个场景分别断言 affected≈2、只重跑 1 个节点、thread_id 恢复后 review 记录仍在。",
+          "explain": "工作流的可测性来自显式的状态与产物，而不是模型表现。"
+        },
+        {
+          "kind": "table",
+          "title": "三个回归场景的断言",
+          "headers": [
+            "场景",
+            "断言",
+            "为什么"
+          ],
+          "rows": [
+            [
+              "大纲被驳回",
+              "affected ≈ 2 且只重跑受影响章节",
+              "验证局部重做"
+            ],
+            [
+              "第 5 页超时",
+              "只重跑 1 个节点",
+              "验证失败续做"
+            ],
+            [
+              "服务重启",
+              "review 记录仍在、副作用不重复",
+              "验证持久化"
+            ]
+          ],
+          "_expansion": true,
+          "_eid": "072-b"
+        },
+        {
+          "kind": "callout",
+          "type": "tip",
+          "title": "用第 4 组断言验证中断与局部重做",
+          "text": "跑 `node examples/atlas/run.mjs --stage=4`，看「人工审批中断与恢复不重复副作用」。再读 `examples/atlas/workflow.mjs` 的 `redo(slideId, instruction)`，确认它只把 version 加 1、只标记一页，其余产物沿用原版本。",
+          "_framework": "stage-exit"
+        },
+        {
+          "kind": "callout",
+          "type": "tip",
+          "title": "交付可暂停",
+          "text": "交付可暂停、可续做、可局部重做的流水线"
+        },
+        {
+          "kind": "knowledge",
+          "title": "L8 阶段收束",
+          "points": [
+            "长任务是业务对象而非请求",
+            "三层状态各司其职",
+            "HITL 用图中断而非提示词",
+            "产物版本让局部重做可行"
+          ],
+          "pitfalls": [
+            "把业务规则写进提示词",
+            "恢复时从头重跑",
+            "副作用与检查点不同事务"
+          ],
+          "summary": "任务已经能跨天可靠执行，下一阶段把专业方法沉淀成可复用能力。"
+        }
+      ]
+    }
+  ]
+}

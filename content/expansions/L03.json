@@ -1,0 +1,61 @@
+{
+  "stage": "L3",
+  "lessons": [
+    {
+      "no": 25,
+      "blocks": [
+        {"eid": "025-a", "at": 2, "section": {"kind": "prose", "title": "把 N×M 的账真正算一遍", "paras": ["假设有 5 个 Host（IDE 插件、客服后台、CLI、Web 助手、内部运维平台），8 个业务系统（订单、物流、CRM、文档库、工单、账务、代码仓库、监控）。每个 Host 各自实现一遍 8 个系统的适配、鉴权与错误约定，就是 40 份代码；每接一个新系统要改 5 处，每加一个 Host 要写 8 处。", "把能力做成 MCP Server 后，8 个 Server 各实现一次，5 个 Host 各实现一次协议客户端，合计 13 份集成代码。新增系统只写 1 个 Server，新增 Host 只写 1 个 Client。这就是 N×M → N+M。", "但协议省的是**重复的客户端适配**，不是适配本身：每个新工具仍要写 schema、权限、错误处理与审计。所以判断标准很实际——能力是否被多个 Host 复用、是否需要独立授权与发布。只有一个应用、两三个内部函数时，直接写函数更快。"]}},
+        {"eid": "025-b", "at": 4, "section": {"kind": "table", "title": "协议带来的成本也要算进去", "headers": ["新增的东西", "具体开销", "什么时候不值得"], "rows": [["进程/网络边界","序列化、超时、重连","超低延迟的内联调用"],["版本协商","initialize 与能力声明","只有一个 Host 且版本固定"],["独立运维","健康检查、日志、发布","团队没人负责 Server"],["权限模型","每层 scope 与审计","工具全是无副作用的纯函数"]]}}
+      ]
+    },
+    {
+      "no": 26,
+      "blocks": [
+        {"eid": "026-a", "at": 2, "section": {"kind": "prose", "title": "一次握手的三段报文与各自的信任含义", "paras": ["第一段 Client → Server：initialize，带 protocolVersion、capabilities（声明自己支持 tools / resources / sampling 中的哪些）与 clientInfo。Server 回一段版本与能力声明；双方不一致就要协商降级，而不是各自假设。", "第二段 Client → Server：notifications/initialized，表示握手完成。注意方向是发给 Server，不是发给 Host——这一步常被画反，导致后面「清单什么时候可缓存」的理解出错。", "第三段才是 tools/list、resources/list，Server 返回带 schema 的能力清单。之后每次 tools/call 都要重新鉴权：清单可能随租户、权限、版本变化，它是展示层，不是安全边界。把这三段分开记，排查「工具为什么不可见」时能立刻定位到是协商、清单还是调用阶段。"]}},
+        {"eid": "026-b", "at": 4, "section": {"kind": "table", "title": "三方各自的信任责任", "headers": ["角色", "负责什么", "绝不能做什么"], "rows": [["Host","决定本次暴露哪些工具、是否弹确认","把 Server 的能力清单当授权结果"],["Client","协议、超时、重连、清单缓存","缓存清单后不再校验"],["Server","声明能力、执行前校验参数与 scope","信任模型传来的 userId / tenantId"]]}}
+      ]
+    },
+    {
+      "no": 27,
+      "blocks": [
+        {"eid": "027-a", "at": 2, "section": {"kind": "prose", "title": "四类能力的分界线是「谁发起」", "paras": ["Tools 由模型主动发起：模型提出参数，Server 执行动作，结果回到消息链。它适合「查订单状态」这种需要真实执行、可能有副作用的操作，因此必须带 schema、鉴权与幂等。", "Resources 由应用主动读取：一份 200 页的产品手册、数据库表结构、样例数据，用 URI 标识，按需要取一段。它是可寻址数据，不是动作。把手册塞进 Tools 的返回值，等于每轮把整本书重发一遍。", "Prompts 是预置任务模板，把「月报生成」这类固化流程做成可选模板；Sampling 则是 Server 反过来借用 Host 的模型做一次生成——方向反了，风险也反了：外部服务可能偷偷消耗 Token，所以必须经 Host 审核与配额控制。记住「谁发起、谁付钱、谁承担副作用」，比记 API 名字更牢。"]}},
+        {"eid": "027-b", "at": 4, "section": {"kind": "table", "title": "同一个需求在四种能力里的落点", "headers": ["需求", "用哪种", "为什么不是别的"], "rows": [["查订单 9527 状态","Tools","需要执行且结果影响下一步"],["按月提供政策原文","Resources","静态/半静态数据，按需 URI 读取"],["固化事故复盘流程","Prompts","流程模板，不是数据也不是动作"],["Server 想让模型帮忙分类","Sampling","方向是 Server → Host，必须配额审核"]]}}
+      ]
+    },
+    {
+      "no": 28,
+      "blocks": [
+        {"eid": "028-a", "at": 2, "section": {"kind": "prose", "title": "stdio 传输为什么连一条日志都不能写错地方", "paras": ["Host 把 Server 作为子进程拉起，双方用换行分隔的 JSON-RPC 消息在 stdin / stdout 上对话。这意味着 stdout 被协议独占：任何 console.log、任何库默认打印到 stdout 的启动信息，都会被 Client 当成一段非法 JSON-RPC 帧，报出看似毫无来由的解析错误。", "所以 Server 侧所有日志必须写 stderr。调试顺序也由此确定：先用 MCP Inspector 单独跑 Server，确认协议流干净；再接 Client 拉 tools/list；最后才接模型跑 tools/call。三件事一起调，报错几乎无法定位。", "stdio 没有网络端口、不需要鉴权网络层、生命周期随父进程，天然适合文件系统、Git、本地数据库这类「只该访问本机」的能力；代价是只能单机、无法水平扩展，且 Client 关闭时要确保子进程一起退出，否则会留下僵尸进程。"]}},
+        {"eid": "028-b", "at": 4, "section": {"kind": "table", "title": "stdio 调试三步每步的预期输出", "headers": ["步骤", "命令/动作", "预期", "不通过说明"], "rows": [["1","Inspector 连 Server","列出 read_file 及其 schema","stdout 被日志污染或 handler 未注册"],["2","Client.listTools()","返回带 inputSchema 的清单","协议版本或能力声明不一致"],["3","Client.callTool()","返回结构化 text","路径校验或参数 schema 有问题"]]}}
+      ]
+    },
+    {
+      "no": 29,
+      "blocks": [
+        {"eid": "029-a", "at": 2, "section": {"kind": "prose", "title": "跨网络之后多出来的不是代码，是状态不确定性", "paras": ["本地 stdio 下，进程死了请求就没了，重试的语义很干净。换成 HTTP 之后，会出现「请求到底执行了没有」这个经典问题：客户端超时断开，服务端可能已经把退款提交了。所以每个写类调用必须带幂等键，并且断线后先按 session id / task id 查询状态，而不是盲目重发。", "传统 SSE 需要两条通道：一条 GET 长连接收服务端推送，一条 POST 发客户端请求；两条通道要分别处理重连、鉴权与网关超时，故障面翻倍。Streamable HTTP 把收发收敛到单个端点，可返回普通 JSON 也可返回 SSE 流，更容易走网关、做观测与鉴权，是生产默认选择。", "还有一条运维经验：网关超时必须大于单次工具超时。否则网关先断，应用以为失败而重试，服务端其实还在跑，最后产生两次副作用。"]}},
+        {"eid": "029-b", "at": 4, "section": {"kind": "table", "title": "远程传输的四道检查", "headers": ["检查项", "不做会怎样", "落地方式"], "rows": [["会话 ID 校验","重连后执行两次写操作","getOrCreate + 状态查询"],["写类幂等键","超时重试产生重复副作用","业务语义 key + 唯一索引"],["网关超时 > 工具超时","假失败引发重试","分层配置超时"],["鉴权头不透传","工具参数夹带凭据","连接层校验后剥离"]]}}
+      ]
+    },
+    {
+      "no": 30,
+      "blocks": [
+        {"eid": "030-a", "at": 2, "section": {"kind": "prose", "title": "三层权限里最容易漏的是第三层", "paras": ["连接层回答「谁可以连这个 Server」：Token、mTLS 或 OAuth。能力层回答「这个身份能看到哪些 tools / resources」：tools/list 按租户过滤。参数层回答「这次调用的参数是否在允许范围内」：路径白名单、SQL 只读、域名白名单、金额上限。", "很多系统在 tools/list 做了过滤就以为安全了，但模型可以直接按名字发 tools/call 调用一个未列出的工具——清单是展示层，不是安全边界。正确做法是在 CallToolRequestSchema 的 handler 里重新读 policy.allowed(identity, name)，再用 schema 解析参数，最后 assertScope 检查路径/租户/域名。", "身份必须从可信上下文取（连接建立时由 Host 注入），永远不要读模型传来的 userId 或 tenantId。这条规则在第 018 讲的工具契约里出现过，到了协议层只是换了个执行位置，本质没变。"]}},
+        {"eid": "030-b", "at": 4, "section": {"kind": "code", "title": "每次调用都重新校验，而不只在列清单时", "lang": "ts", "code": "server.setRequestHandler(CallToolRequestSchema, async (req, ctx) => {\n  // 1) 能力层：不依赖 tools/list 的过滤结果\n  const ability = await policy.allowed(ctx.identity, req.params.name);\n  if (!ability) throw new McpError('FORBIDDEN');\n  // 2) 参数层：schema 解析 + 作用域断言\n  const args = schemaOf(req.params.name).parse(req.params.arguments);\n  assertScope(ability.scope, args);          // 路径前缀 / 只读 SQL / 域名白名单\n  // 3) 身份注入：覆盖模型可能夹带的字段\n  return run(req.params.name, { ...args, tenantId: ctx.identity.tenantId }, ctx.identity);\n});", "note": "examples/atlas/tools.mjs 的 execute() 就是这段逻辑的可运行版。"}}
+      ]
+    },
+    {
+      "no": 31,
+      "blocks": [
+        {"eid": "031-a", "at": 2, "section": {"kind": "prose", "title": "四层 Server 骨架每层要产出什么", "paras": ["能力清单层：tools 注册 read_file / sql_query / http_get，resources 暴露 schema://tables。清单按租户过滤，写操作单独授权，不要把只读与写混成一个工具。", "校验层：路径先 resolve 再判根目录前缀；SQL 用 AST 判断只允许 SELECT、表必须在白名单、必须有 WHERE 或 LIMIT；HTTP 只允许白名单域名与 GET。字符串 startsWith 在这三处都会被绕过——注释、相对路径、重定向都能骗过它。", "执行层：超时、返回行数上限、结果截断提示。超长结果一次就能把上下文吃满，比调用失败更难查。审计层：记录 identity、tool、参数摘要、耗时、结果状态，与业务日志分库，便于合规取证。四层都做完，才有资格说这个 Server 能接生产流量。"]}},
+        {"eid": "031-b", "at": 4, "section": {"kind": "table", "title": "三个失败用例与结构化错误", "headers": ["用例", "应该返回", "retryable"], "rows": [["read_file('../../.env')","PATH_FORBIDDEN","false"],["read_file(超大日志)","TOO_LARGE + 截断提示","false"],["read_file(二进制文件)","UNSUPPORTED_TYPE","false"],["sql_query 无 WHERE","UNBOUNDED","false"],["sql_query 参数写错","INVALID_PARAM","true"]]}}
+      ]
+    },
+    {
+      "no": 32,
+      "blocks": [
+        {"eid": "032-a", "at": 2, "section": {"kind": "prose", "title": "十几个 Server 同时在线时会发生什么", "paras": ["第一件是工具重名：订单系统和工单系统都叫 query，模型选错却没有任何提示。用 serverName.toolName 命名空间前缀，并在 Trace 里记录完整名字，才能在事后定位是哪条链路超时。", "第二件是清单膨胀：20 个服务 × 每个 10 个工具 = 200 份 schema，每轮请求都要重发，上下文直接被吃满，模型选工具也更容易互相干扰。按任务动态注册子集，是规模化的前提。", "第三件是单点故障：某个服务启动慢或挂掉，整轮对话跟着超时。注册中心要记 owner、版本、能力范围与最后健康时间；连接层做探活与熔断，失败服务自动摘除并降级（例如缓存上次清单、转人工）。策略层决定本次暴露什么，观测层把每次调用带上 identity 与结果状态，三者缺一，服务一多就失控。"]}},
+        {"eid": "032-b", "at": 4, "section": {"kind": "table", "title": "治理结构里每个模块回答的问题", "headers": ["模块", "回答什么", "缺了会怎样"], "rows": [["注册中心","谁拥有这个 Server、版本几","熔断后没人知道找谁"],["命名空间","这个工具来自哪个服务","选错工具无法归因"],["健康检查","服务现在还活着吗","一个慢服务拖垮整轮"],["动态注册","本次任务需要哪些工具","上下文被 200 份 schema 占满"],["统一审计","谁在何时调了什么","跨服务事故无法复盘"]]}}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,221 @@
+{
+  "stage": "shortfall",
+  "items": [
+    {
+      "no": 44,
+      "chapters": [
+        {
+          "title": "用三条断言把「完成」钉死在代码里",
+          "paras": [
+            "给自己写的 Plan State 配一组可跑的验收：构造一份产物，断言文件存在且非空；用 output_schema 校验一次，断言没有 missing 字段；把报告里的每个数值按输入重算一遍，断言误差在容差内。三条都过才算 done，任何一条不过就把节点状态退回 pending 并记 last_error。",
+            "实测里最有用的是第三条。某次任务所有节点都显示 done，产物也在，schema 也过，但报告里的同比数字是模型估的，因为聚合工具超时后走了降级路径，用一个默认值填了空。加上「按输入重算」这条断言后，这类静默降级会立刻暴露成 ARTIFACT_INVALID，而不是等用户发现报表不对。"
+          ],
+          "code": {
+            "title": "完成判据的三条断言",
+            "lang": "js",
+            "body": "async function doneWhen(node, artifact) {\n  const checks = [\n    artifact.exists && artifact.size > 0,\n    schemaValidate(artifact, node.output_schema).ok,\n    everyNumberRecomputable(artifact, node.input_refs)\n  ]\n  if (checks.every(Boolean)) return { done: true }\n  return { done: false, code: checks.indexOf(false) === 0 ? 'NO_ARTIFACT'\n    : checks.indexOf(false) === 1 ? 'SCHEMA_INVALID' : 'ARTIFACT_INVALID' }\n}",
+            "note": "返回具体 code，第 047 讲的恢复策略表才能按类型选动作。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 45,
+      "chapters": [
+        {
+          "title": "三维预算同时生效时的一次冲突",
+          "paras": [
+            "给定配置：maxSteps=8、tokenBudget=12000、wallClockMs=30000，重试配额 2 次。一次任务在第 3 步遇到 INVALID_PARAM，重试两次后已用掉 5 步与 9,800 Token；第 6 步刚要收束，工具返回一条 4,000 Token 的结果，tokenBudget 被击穿，guard.stop 打出 TOKEN_LIMIT。表面看是「预算太紧」，实际是重试与长结果共同挤占了同一个池子。",
+            "修法不是简单调大预算，而是把三件事拆开：重试走独立配额并单独计费，长工具结果改成 Workspace 路径引用（第 077 讲），剩余额度在每步开头按「已用 + 预估下一步」动态判断。改完后同一任务 5 步、6,100 Token 收束，答案不变。"
+          ],
+          "code": {
+            "title": "每步开头的动态预算检查",
+            "lang": "js",
+            "body": "const projected = used.tokens + estimateNext(messages)\nif (projected > budget.tokens) return stop('TOKEN_LIMIT', { projected })\nif (Date.now() - started > budget.wallClockMs) return stop('TIMEOUT')\nif (retries.used >= retries.quota) return stop('RETRY_QUOTA')\n// reason 区分四种终止，排障时才知道该调哪一项",
+            "note": "第 024 讲把 MAX_STEPS 改成 2 导致参数错误场景被截断，是同一类冲突的最小复现。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 50,
+      "chapters": [
+        {
+          "title": "把一次崩溃恢复的打印结果读明白",
+          "paras": [
+            "实验做法：让任务跑到第 2 步后手动抛异常模拟进程退出，再新建一个执行器用同一 thread_id 调用 run()。期望看到三行：resume from cursor=2、effects keys 数量与崩溃前相同、final done=['intake','outline','approve','generate','export'] 且无重复节点。第三行如果多出一个 intake，说明恢复时错误地从 0 开始。",
+            "再验一次并发：同时起两个执行器恢复同一 thread_id，应当只有一个拿到租约，另一个收到 VERSION_CONFLICT 或直接等待。没有这层保护时，两边都会执行 export，用户会收到两份文件与两条完成通知。"
+          ],
+          "code": {
+            "title": "恢复日志里该出现的四个数",
+            "lang": "text",
+            "body": "thread_id=r-7  resume_from=2  version=3\neffects_before=2  effects_after=5   （只新增第 3/4/5 步）\ncheckpoint.messages=9  paired_tool_messages=2\nfinal_status=completed  duplicate_nodes=0",
+            "note": "paired_tool_messages 用来确认消息链配对完整，见第 051 讲。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 52,
+      "chapters": [
+        {
+          "title": "一次命名空间串数据的复盘",
+          "paras": [
+            "现象：用户 u123 在 A 业务里设置的「偏好邮件通知」，出现在 B 业务的报告页里，而且 B 业务本该按自己的配置走。查记忆记录发现 namespace 写成了 `user:u123`，业务维度根本没进键；查询时用前缀 `user:u123:*` 一把捞出所有记录，两条业务的配置被混在一起注入上下文。",
+            "修法是把命名空间改成三段式 `user:u123:bizA:prefs`，查询时按业务域精确匹配前缀，并给旧数据写一次迁移脚本。迁移后还要补一条回归断言：用 u123 在 bizA 查 bizB 专有的 key，必须返回空数组。第 101 讲的权限矩阵里，这条断言属于「日志与记忆也要按租户隔离」那一类。"
+          ],
+          "code": {
+            "title": "隔离断言：跨域查询必须为空",
+            "lang": "js",
+            "body": "const ns = `user:${userId}:${domain}:prefs`\nconst own = await store.query({ namespace: ns, includeExpired: false })\nconst cross = await store.query({ namespace: `user:${userId}:bizB:prefs` })\nconsole.assert(cross.every(r => !r.key.startsWith('notify_')), '命名空间串数据')",
+            "note": "把这条断言加进导入脚本，每次新增业务域都会自动验证隔离。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 59,
+      "chapters": [
+        {
+          "title": "并行分支与 batch 的实测对照",
+          "paras": [
+            "同一条链处理 20 条问题：串行逐条 invoke 约 20×620ms=12.4s；用并行分支把 20 条一次展开约 1.9s（受下游并发上限约束）；用 batch 并设置 maxConcurrency=5 约 3.1s。三者答案完全一致，但失败表现不同：并行分支里任一条抛错会让整批失败，batch 能逐条收集成功与失败。",
+            "所以交互路径优先 batch 而不是无限并行：既能压延迟，又能保留单条失败信息。再用 20 条固定样本跑一次，断言开启并行前后六个维度分数不变——若「停止条件」一维下降，多半是并发下 Trace 的 step 编号重复，导致预算统计错乱。"
+          ],
+          "code": {
+            "title": "带并发上限的批量调用",
+            "lang": "js",
+            "body": "const results = await chain.batch(inputs, { maxConcurrency: 5, returnExceptions: true })\nconst failed = results.filter(r => r instanceof Error)\ntrace.emit({ type: 'batch', total: results.length, failed: failed.length })\nif (failed.length) return { partial: true, succeeded: results.filter(r => !(r instanceof Error)) }",
+            "note": "returnExceptions 让单条失败不拖垮整批，与第 020 讲的部分失败处理一致。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 61,
+      "chapters": [
+        {
+          "title": "改一处条件边，复现「一次工具都没执行」",
+          "paras": [
+            "实验：把 route(state) 改成永远返回 '__end__'，用固定脚本跑一次 invoke。期望输出是最终答案里出现了「已查询订单」之类的话，但 Trace 里 tool.call 事件数为 0。这个组合正是第 044 讲 CLAIM_WITHOUT_EVIDENCE 要拦的形状，只是这次故障发生在图结构层而不是答案层。",
+            "修回条件边后，同一脚本应产生 1 条 tool.call 与 1 条 ToolMessage，messages 长度从 3 变 5。把这两个数字写成断言放进 CI，以后任何人改动条件边都会被立刻发现。排查顺序也因此固定：先看编译后的边列表，再看本次 invoke 的事件数，最后才看模型输出。"
+          ],
+          "code": {
+            "title": "结构断言：有工具声明就必须有工具事件",
+            "lang": "js",
+            "body": "const out = await agent.invoke({ messages }, { configurable: { thread_id } })\nconst toolEvents = trace.events.filter(e => e.type === 'tool.call')\nconsole.assert(TOOLS.length > 0 && toolEvents.length > 0, '条件边可能被写反')\nconsole.assert(out.messages.length >= 5, '工具结果没有回注')",
+            "note": "两个断言分别覆盖「有没有执行」与「有没有回注」，对应第 019 讲。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 62,
+      "chapters": [
+        {
+          "title": "把四个钩子的执行顺序打出来",
+          "paras": [
+            "给一个中间件加四行日志后跑一次固定任务，控制台应当依次出现 before_model(step=0)、wrap_tool_call(query_order)、after_model(tokens=756)、before_model(step=1)、after_agent(bill)。顺序错乱通常意味着钩子被注册到了不同作用域，或者 wrap_tool_call 里的异步没有 await 就返回了。",
+            "再加一条数值断言：after_model 累计的 tokens 之和必须等于 after_agent 账单里的 modelTokens。两者对不上，说明有模型调用没经过埋点——最常见的是失败重试那一次绕过了钩子。第 080 讲的可归因成本报告，前提正是这条等式成立。"
+          ],
+          "code": {
+            "title": "计量一致性断言",
+            "lang": "js",
+            "body": "const observed = trace.events\n  .filter(e => e.type === 'model.call').reduce((n, e) => n + e.tokens, 0)\nconst bill = costBill(steps)\nconsole.assert(observed === bill.modelTokens,\n  `埋点漏记 ${bill.modelTokens - observed} tokens`)",
+            "note": "失败分支也要 emit model.call，否则重试调用会成为账单黑洞。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 63,
+      "chapters": [
+        {
+          "title": "Reducer 写成覆盖，历史是怎么丢的",
+          "paras": [
+            "把 messages 字段的合并规则从 reducerAppend 误写成 `(a, b) => b` 后跑一个三节点图：collect 返回一条消息，calculate 返回一条，publish 再返回一条。期望最终 messages.length=3，实际只有 1，且是 publish 那一条。症状是模型「忽然忘了前面说过什么」，但每个节点单独看都没问题。",
+            "这类问题不会抛错，只能靠断言发现：图跑完后检查 messages 长度等于各节点追加数之和，并与 Trace 里 model.call 的次数交叉验证。状态图的 Reducer 属于结构配置，一旦写错影响全图，所以第 060 讲要求先打印编译后的结构、再看单次流转。"
+          ],
+          "code": {
+            "title": "状态图跑完后的历史完整性断言",
+            "lang": "js",
+            "body": "const final = await graph.invoke(initial, { configurable: { thread_id } })\nconst appended = trace.events.filter(e => e.type === 'node.append').length\nconsole.assert(final.messages.length === initial.messages.length + appended,\n  'Reducer 可能把 messages 覆盖掉了')\nconsole.assert(final.messages.at(-1).role === 'assistant')",
+            "note": "第二个断言确认最后一条是模型输出，而不是被某个工具节点覆盖。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 82,
+      "chapters": [
+        {
+          "title": "一次委派被 schema 拒收的完整轨迹",
+          "paras": [
+            "子 Agent 第一次返回：「我查了订单，看起来已经发货了，金额大概三百多。」收件方按 output_schema 校验，发现缺 findings 数组、缺 evidence_ref、computed_value 不是 number，返回 STRUCTURED_ERROR 并附上三个具体字段名。子 Agent 第二次定向补齐，返回结构化对象并通过校验。",
+            "这个过程里主 Agent 一次都没有「理解」那段散文，也没有替它润色。两类收益同时出现：产物 produced_by 保持真实，第 093 讲的数字追溯才有意义；错误回注是结构化的，第 047 讲能按 code 选恢复动作。若主 Agent 好心把散文改写成结论，这两条都会失效，而且错误会被带进最终报告。"
+          ],
+          "code": {
+            "title": "收件校验只回字段名，不回主观评价",
+            "lang": "js",
+            "body": "const r = schemaValidate(reply, contract.output_schema)\nif (!r.ok) return fail('STRUCTURED_ERROR',\n  `缺失或类型不符：${r.missing.join(', ')}`, true)\n// 回注给子 Agent，配额 1 次；第 2 次仍不合格则转人工",
+            "note": "message 里列字段名而不是「写得不清楚」，模型才能定向修复。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 83,
+      "chapters": [
+        {
+          "title": "返工次数设成 1 / 2 / 3 轮的成本对照",
+          "paras": [
+            "用 30 条带缺陷的产物做实验：maxRework=1 时 21 条通过、平均 1.4 次调用、成本最低但有 9 条转人工；=2 时 28 条通过、平均 2.1 次调用；=3 时 29 条通过、平均 3.3 次调用，多出来的那一轮几乎全是重复同样的分歧。结论是 2 轮附近出现明显拐点，第 3 轮的边际收益不足 4%，成本却涨约 57%。",
+            "这个数字不是通用常数，方法才是：用固定样本扫 maxRework，同时记录通过率、平均调用次数与「连续两轮 issues 相同」的比例。第三项高，说明返工已经变成互相踢皮球，该升级人工而不是继续加轮次。"
+          ],
+          "code": {
+            "title": "识别「原地打转」的返工",
+            "lang": "js",
+            "body": "const same = sameIssues(current.issues, previous.issues)\nif (same || attempt >= MAX_REWORK)\n  return { status: 'escalate', reason: same ? 'NO_NEW_EVIDENCE' : 'REWORK_LIMIT' }\nreturn { status: 'rework', attempt: attempt + 1, issues: current.issues }",
+            "note": "理由写进 Trace，值班才能区分「轮次用完」与「根本没新证据」。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 86,
+      "chapters": [
+        {
+          "title": "一次跨组织任务的完整状态序列",
+          "paras": [
+            "Client 取到 Agent Card 后发 tasks/send，Server 立即回 submitted 并给 taskId=r-9；十几秒后推 STATE_DELTA 到 working，再推两条 TOOL_CALL_START/END；随后因为对方法规要求人工确认，状态变成 input-required，Message 里写明「需提供数据来源说明」；调用方把这一状态透传给自己的用户并等待；补材料后回到 working，最后产出 Artifact 并置 completed。",
+            "全过程没有一次「同步等结果」，靠的是 taskId + 递增 step + 可重放事件。断线时 replay(from=4) 只补最后几步，前端不会把已展示的进度重放一遍。若把 input-required 当成 failed，调用方会不断重发任务，对方那边就可能生成两份报告与两份账单。"
+          ],
+          "code": {
+            "title": "按状态分支，而不是按 HTTP 成败分支",
+            "lang": "text",
+            "body": "#0 TASK_SUBMITTED   taskId=r-9\n#1 STATE_DELTA      submitted -> working\n#2 TOOL_CALL_START  fetch_source\n#3 TOOL_CALL_END    fetch_source ok\n#4 STATE_DELTA      working -> input-required\n#5 STATE_DELTA      input-required -> working\n#6 ARTIFACT_PUBLISHED  report@v1.pdf\n#7 RUN_FINISHED     reason=completed",
+            "note": "#4 是等待而非失败；第 088 讲会要求前端为它渲染待办卡片。"
+          }
+        }
+      ]
+    },
+    {
+      "no": 93,
+      "chapters": [
+        {
+          "title": "口径错了，两个数各自都能复算",
+          "paras": [
+            "故障复盘：报告写「同比增长 18.4%」，分子用含税销售额、分母用不含税基线。按 inputs 分别现算，分子和分母都能对上各自的数据源，误差为 0，所以第 093 讲的前两条断言全部通过；直到人工复核才发现口径不一致。数字本身没错，比较不成立。",
+            "修法是给每个 input 带口径标记：{ ref, tax_mode:'incl'|'excl', currency, period }，并在出图前加第三条断言——参与同一计算的 inputs 口径必须一致，不一致直接拒答「口径冲突」。第 090 讲的数据质量报告也要把口径列为必检项，不能只查缺失率和类型。"
+          ],
+          "code": {
+            "title": "出图前的第三条断言：口径一致",
+            "lang": "js",
+            "body": "const modes = new Set(metric.inputs.map(i => i.tax_mode))\nif (modes.size > 1) return { ok: false, code: 'UNIT_OR_BASIS_CONFLICT',\n  detail: [...modes].join(' vs ') }\n// 通过后才允许渲染图表；否则显示「数据校验未通过」",
+            "note": "把 code 写进 Trace：这类错误不会体现在分数上，只能靠结构断言拦。"
+          }
+        }
+      ]
+    }
+  ]
+}
