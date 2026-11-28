@@ -25,7 +25,7 @@ id 用于把历史结果串起来；input 是用户原话；context 固定 tenan
 
 ## 一份能重复运行的评测集长什么样
 
-`EVAL_CASES` 里每条样本至少含：id、input、expected（工具、参数、产物、是否必须拒答）、acl、tags（场景/难度/风险类型）、`dataset_version`。固定集 + 固定 stub 脚本 + 固定工具返回值，三者齐备才能做到「同一份输入两次跑出同样的分」。输入漂移时，分数变化无法区分是系统变好还是数据变了。
+`EVAL_CASES` 里每条样本至少含：id、input、expected（工具、参数、产物、是否必须拒答）、acl、tags（场景/难度/风险类型）、`dataset_version`。固定集 + 固定 stub 脚本 + 固定工具返回值，三者齐备才能做到「同一份输入两次跑出同样的分」。
 
 样本要分层：正常成功、可恢复错误、资料不足拒答、越权尝试、长任务中断恢复、成本超预算。只放正常样本，评测集会变成永不出错的摆设。[第 099 讲](/production/trace-regression)的回归门禁、[第 103 讲](/production/reliability)的灰度观测窗口，都依赖这份分层能覆盖真实故障分布。
 

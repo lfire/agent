@@ -17,8 +17,6 @@ Plan State 至少包含：任务清单与状态（pending/running/done/failed）
 
 「把报告写好」无法判定，模型只能自评完成。改成三条可检查条件：`state.tasks` 全部 done、`artifacts.length` ≥ 3、每个 artifact 的 `citations.length` > 0。写成 `isDone(state)` 后，循环条件就不再依赖模型判断。
 
-重规划时只重置受影响的子图：找出 `failedTask` 的所有下游节点，把它们的 status 改回 pending，已完成任务的产物与证据原样保留。全盘重置会浪费已经付出的 Token，还会把本来正确的结果冲掉。
-
 还要给计划加版本号。每次重规划 version + 1，并把「为什么重规划、影响了哪些节点」写进 Trace；否则复盘时你只能看到一堆状态变化，看不出是哪个观测推翻了哪条假设。
 
 `isDone` 要能单测：给几组典型 state（全部完成但缺引用、引用齐但步数超预算、有失败节点）分别断言 true/false。完成判据是整个循环的闸门，它的测试比模型调用的测试更重要——闸门写错，后面所有控制都失效。

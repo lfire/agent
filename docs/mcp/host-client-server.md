@@ -13,7 +13,7 @@ description: 能画出一次 MCP 会话的握手时序，并指出每一方的�
 
 握手时序看着抽象，其实只有三步：协商版本、拉清单、按名调用。先记住这三步，再看每一步谁负责信任。
 
-第一段 Client → Server：initialize，带 `protocolVersion`、capabilities（声明自己支持 tools / resources / sampling 中的哪些）与 `clientInfo`。Server 回一段版本与能力声明；双方不一致就要协商降级，而不是各自假设。
+第一段 Client → Server：initialize，带 `protocolVersion`、capabilities（声明自己支持 tools / resources / prompts 中的哪些）与 `clientInfo`。Server 回一段版本与能力声明；双方不一致就要协商降级，而不是各自假设。
 
 第二段 Client → Server：notifications/initialized，表示握手完成。注意方向是发给 Server，不是发给 Host——这一步常被画反，导致后面「清单什么时候可缓存」的理解出错。
 

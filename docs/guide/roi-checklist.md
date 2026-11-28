@@ -49,7 +49,7 @@ const gate = r => ({
 // 任一维为 false 就阻断发布，不靠「这次看起来还行」
 ```
 
-> `examples/atlas/eval.mjs` 的 `gate(results, baseline)` 就是这个形状；跑 node `examples/atlas/run.mjs` --stage=6 会看到它的 `SECURITY` 与 `REGRESSION` 两类拒绝。
+> `examples/atlas/eval.mjs` 的 `gate(results, baseline)` 就是这个形状；跑 node `examples/atlas/run.mjs` --stage=6 会看到 `SECURITY` 硬门禁拦下越权样本；`REGRESSION` 要人为让某一维分数退化才会触发。
 
 <Callout type="note" title="缩写速记：HITL" text="HITL = Human-in-the-Loop（人在回路）：流程真正停下来等人确认，而不是让模型自己决定继续。[第 068 讲](/workflow/human-approval)会完整实现。" />
 

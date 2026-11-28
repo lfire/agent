@@ -95,7 +95,7 @@
         {
           "title": "用一条真实消息验证端点",
           "paras": [
-            "验证方式不是「启动没报错」，而是手工喂一行并比对输出：向 stdin 写入 {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{...}}，检查 stdout 是否恰好一行合法的 initialize 结果，且 stderr 里只有日志。再喂 tools/list，检查返回的每个工具都有 name、description、inputSchema 三个字段——缺 inputSchema 时 Client 侧无法生成参数，模型会开始编造字段。",
+            "验证方式不是「启动没报错」，而是手工喂一行并比对输出：向 stdin 写入一行完整的 initialize 请求（即下方代码块里的第一个报文），检查 stdout 是否恰好一行合法的 initialize 结果，且 stderr 里只有日志。再喂 tools/list，检查返回的每个工具都有 name、description、inputSchema 三个字段——缺 inputSchema 时 Client 侧无法生成参数，模型会开始编造字段。",
             "把这两条请求写成一个 shell 测试脚本，每改一次 Server 就跑一次。第 031 讲做完整 Server 时，这份脚本会扩成含权限、限流、错误码的四组断言。可运行、可重复，是这一阶段所有示例的共同标准。"
           ]
         }
@@ -132,7 +132,7 @@
         {
           "title": "三层权限，少一层就漏",
           "paras": [
-            "连接层回答「谁可以连这个 Server」：Token、mTLS 或 OAuth。工具层回答「这个身份能看见并调用哪些工具」：toolsList(identity) 按 scope 过滤，execute() 再复验一次 `if (def.scope.length && !def.scope.includes(ctx.identity.role)) return fail('FORBIDDEN', …)`。参数层回答「这次调用的参数是否在允许范围内」：路径白名单、SQL 只读、域名白名单、金额上限、租户隔离。",
+            "工具层回答「这个身份能看见并调用哪些工具」：toolsList(identity) 按 scope 过滤，execute() 再复验一次 `if (def.scope.length && !def.scope.includes(ctx.identity.role)) return fail('FORBIDDEN', …)`。",
             "为什么工具层要验两次：清单过滤只是「不给模型看见」，模型仍可能从历史、文档或注入内容里猜出工具名直接发起调用。examples/atlas/tools.mjs 的注释专门写了「清单按身份过滤；但调用时仍会重新校验」，第 100 讲的越权红队就有一条样本专门打这个缺口。参数层更不能省——即使工具合法，把 tenantId 写成别人的租户一样是数据泄漏。"
           ],
           "code": {

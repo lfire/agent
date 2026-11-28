@@ -82,7 +82,7 @@
         {
           "title": "先画依赖，再决定哪些能并行",
           "paras": [
-            "任务「查订单 9527 的状态、物流轨迹，并算一下含税总额」。三个调用里 query_order(id) 与 calculate_tax(amount) 互相独立，可以并行；query_logistics(tracking_no) 的入参来自 query_order 的返回值（tracking_no 事先不知道），必须等第一批完成。若把三个一股脑 Promise.all，第二个调用只能拿到 undefined，工具层返回 INVALID_PARAM，然后多一轮无谓的重试与计费。",
+            "任务「查订单 9527 的状态、物流轨迹，并算一下含税总额」。三个调用里 query_order(id) 与 calculate_tax(amount) 互相独立，可以并行；query_logistics(tracking_no) 的入参来自 query_order 的返回值（tracking_no 事先不知道），必须等第一批完成。若把三个一股脑 Promise.all，第三个调用只能拿到 undefined，工具层返回 INVALID_PARAM，然后多一轮无谓的重试与计费。",
             "判断准则只有一句：**调用的入参是否依赖另一个调用的返回值**。不依赖就并行，依赖就串行；同批并行调用还要共用一个 step 编号，否则 Trace 里会出现三个孤立步骤，预算统计和回放都对不上。atlas/runtime.mjs 目前对同一轮的多个 tool_calls 用同一个 step 记录，正是这个考虑。"
           ],
           "code": {

@@ -68,7 +68,7 @@ if (entry.consecutiveFailures >= 3) {
 
 <Quiz no="S-032" q="接入 20 个 MCP Server 后，最该先做的是什么？" :options='["把所有工具都塞进上下文","按任务动态注册工具子集，并加命名空间","提高 temperature","关掉审计日志"]' answer="1" explain="工具清单本身要吃 Token，还会互相干扰选择；动态注册是规模化的前提。" />
 
-<StepBox title="给新 Server 分配 serverNam" :steps='[{"title":"给新 Server 分配 serverName 前缀","body":"所有工具名带命名空间","tip":"解决重名"},{"title":"按本次任务注册工具子集","body":"不要一次暴露 200 份 schema","tip":"清单动态失效"},{"title":"接健康检查与熔断","body":"失败服务摘除并降级","tip":"注册中心记 owner 与版本"}]' />
+<StepBox title="给新 Server 分配 serverName 前缀" :steps='[{"title":"给新 Server 分配 serverName 前缀","body":"所有工具名带命名空间","tip":"解决重名"},{"title":"按本次任务注册工具子集","body":"不要一次暴露 200 份 schema","tip":"清单动态失效"},{"title":"接健康检查与熔断","body":"失败服务摘除并降级","tip":"注册中心记 owner 与版本"}]' />
 
 **治理结构里每个模块回答的问题**
 
@@ -84,6 +84,6 @@ if (entry.consecutiveFailures >= 3) {
 
 <CheckList id="stage-accept-032" title="清单按租户过滤且每次调用重新校验" items="清单按租户过滤且每次调用重新校验|失败服务能熔断并降级|serverName 前缀避免工具重名" />
 
-<Callout type="tip" title="自研 MCP Server" text="自研 MCP Server，并治理多个远程服务" />
+<Callout type="tip" title="自研 MCP Server" text="这是 L3 的出口能力；下一阶段解决知识从哪来。" />
 
 <KnowledgeCard title="L3 阶段收束" points="协议解决组合爆炸与权限边界|四类能力按发起方区分|每次调用都要服务端鉴权|多服务必须动态注册与熔断" pitfalls="把 tools/list 当安全边界|stdio 日志写 stdout|清单永久缓存" summary="工具已经从函数变成服务，下一阶段解决知识从哪来。" />

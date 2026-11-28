@@ -39,7 +39,7 @@ return await client.sendTask(taskId, message)
 
 ## 远程执行失败时保留哪些证据
 
-四元组：`taskId`、`sessionId`、event step 游标、以及每个 Artifact 的版本。缺 `taskId`，无法向对方追责或查询；缺游标，断线后无法 `replay(from)`；缺版本，对方重做一版后本地还在展示旧的。`examples/atlas/events.mjs` 的 `replay(from)` 与 `summary()` 就是为这三项服务的。
+四元组：`taskId`、`sessionId`、event step 游标、以及每个 Artifact 的版本。缺 `taskId`，无法向对方追责或查询；缺游标，断线后无法 `replay(from)`；缺版本，对方重做一版后本地还在展示旧的。`examples/atlas/events.mjs` 的 `replay(from)` 与 `summary()` 就是为这几项服务的。
 
 跨组织时还要约定「失败的语义」：failed 是终态且不可自动重启，canceled 是调用方主动取消，input-required 是等待而非失败。把三者混成一个 `error`，前端会反复重试一个已经被对方判定失败的任务。
 

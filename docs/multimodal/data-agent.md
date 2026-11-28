@@ -61,15 +61,6 @@ node examples/atlas/run.mjs
 
 <StepBox title="登记数据版本并出质量报告" :steps='[{"title":"登记数据版本并出质量报告","body":"缺失率与单位先确认","tip":"报告给模型定策略"},{"title":"口径不确定时先澄清","body":"出现 clarify 事件","tip":"不自行假设同比或环比"},{"title":"复用已有 metric 补查","body":"断言 metricsReused ≥ 1","tip":"每个数字可点开看 SQL"}]' />
 
-**三个验收场景与断言**
-
-| 场景 | 断言 | 通过条件 |
-| --- | --- | --- |
-| 含空值的表 | `report.missing` > 0 | 先出质量报告再分析 |
-| 口径模糊提问 | 出现 clarify 事件 | 不自行假设 |
-| 补一句口径 | `metricsReused` >= 1 | 复用已有 metric |
-| 任一结论 | claims.every(c => c.metricId) | 每个数字可点开看 SQL |
-
 <Callout type="tip" title="用第 2、6 组断言验证引用与硬门禁" text="跑 `node examples/atlas/run.mjs --stage=2` 与 `--stage=6`：前者验证答案带可校验引用，后者验证安全零容忍。再按本讲七条断言自查——改 3 行 CSV 后，是否只有依赖它们的数字发生变化。" />
 
 <Callout type="tip" title="交付多模态数据分析 Agent" text="交付判据不是能不能出图，而是每个数字都能按 inputs 复算、每个引用都能点回 `chunk_id`。下一阶段 L12 会把这些判据接进 CI 门禁。" />

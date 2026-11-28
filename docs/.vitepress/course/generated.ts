@@ -219,7 +219,7 @@ export const LESSONS: LessonMeta[] = [
     "stage": "L1",
     "level": 2,
     "time": "35 分钟",
-    "goal": "能估算一次调用的 Token 与费用，并说出三个最有效的降本位置"
+    "goal": "能估算一次调用的 Token 与费用，并说出常见的降本位置与副作用"
   },
   {
     "path": "/llm/messages",

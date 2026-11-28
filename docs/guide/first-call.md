@@ -33,7 +33,7 @@ usage 里 `prompt_tokens` 与 `completion_tokens` 分开计价，后者通常更
 
 去掉框架手写一次：messages 是有序数组，role 决定这条内容的权限级别；system 放稳定约束，user 放本轮输入，assistant 放模型历史输出，tool 放工具结果。model 与 temperature 控制生成行为；tools 是一组 JSON Schema 声明，告诉模型「可以调用什么、参数长什么样」——注意它只是声明，真正的执行永远在应用侧。stream 决定是整段返回还是逐块推送。
 
-响应里 choices[0].message 可能有 content、`tool_calls` 或两者之一；`finish_reason` 是 stop（该收束）、`tool_calls`（该执行工具）、length（被上下文或输出上限截断）三类中至少一类。usage 的 `prompt_tokens` / `completion_tokens` / `total_tokens` 是后面 009 讲算钱、102 讲做成本账单的唯一数据源。第一次调用最值得练的不是「让它回答对」，而是把这几个字段逐个打印出来看一眼。
+响应里 choices[0].message 可能有 content、`tool_calls` 或两者之一；`finish_reason` 常见取值有 stop（该收束）、`tool_calls`（该执行工具）、length（被上下文或输出上限截断）与 `content_filter`（被安全策略拦下）。第一次调用最值得练的不是「让它回答对」，而是把这几个字段逐个打印出来看一眼。
 
 **不用 SDK 的最小请求**
 

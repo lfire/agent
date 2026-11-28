@@ -11,8 +11,6 @@ description: 能设计支持增量更新、权限过滤与引用的块元数据
 
 ## 文档插入为什么不能让引用失效
 
-`chunk_id` 应由「文档 ID + 版本 + 结构路径 + 内容哈希」生成。用数组下标当 ID，会导致文档前面插一段后整库重建、引用全部失效。
-
 metadata 至少包含：`doc_id`、version、`heading_path`、`source_uri`、acl（可见范围）、`updated_at`、`content_hash`。检索时先按 acl 过滤，再做向量相似度，避免把无权文档召回进上下文。
 
 用数组下标当 `chunk_id`：文档开头插入一段新提示后，后面所有块的下标都 +1，向量库里的旧引用全部指向错误内容，历史回答里的引用也失效。用 `doc_id + version + heading_path + content_hash` 生成稳定 ID，则只有被改动的那一段换新 ID，其余保持不变。

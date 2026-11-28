@@ -11,11 +11,11 @@ description: 交付第一个可运行 Agent：带工具白名单、步数预算�
 
 ## 五个文件的职责切分与三个验收用例
 
-这是一个动手讲。先按五个文件把目录建出来，再回头对照每讲概念；不用一次写全，跑通最小循环即可。
+这是一个动手讲。先按五个核心模块把目录建出来，再回头对照每讲概念；不用一次写全，跑通最小循环即可。
 
 `config.mjs` 把所有上限集中管理：模型、端点、`MAX_STEPS`、工具白名单。评测时要调步数预算，只改一个地方。`llm.mjs` 负责裸调用与响应规范化，让上层永远拿到 `{ content, tool_calls, usage }` 这一种形状，换供应商不改循环。
 
-`tools.mjs` 每个工具导出 schema、validate、execute，写操作带幂等键；身份由调用参数显式传入，不读全局会话。`trace.mjs` 记录 `model.call` / `tool.call` / `guard.stop` 结构化事件。`run.mjs` 是循环本身：只做编排，不做业务判断。
+`tools.mjs` 声明工具 schema 并提供 `execute()` 做校验，写操作带幂等键；身份由调用参数显式传入，不读全局会话。`trace.mjs` 记录 `model.call` / `tool.call` / `guard.stop` 结构化事件。`run.mjs` 是循环本身：只做编排，不做业务判断。
 
 这样切分之后，「加一个工具」只动 `tools.mjs`，「换模型」只动 `llm.mjs`，「调预算」只动 `config.mjs`。如果这些职责混在一个文件里，任何改动都要重读全部代码——这正是后面框架与分层设计的雏形。
 
@@ -23,7 +23,7 @@ description: 交付第一个可运行 Agent：带工具白名单、步数预算�
 
 手写 MiniAgent v1：能查、能算、能答
 
-再把三个验收用例接进 CI：用 FakeTools 与固定 stub 脚本，断言 steps、最终答案、Trace 事件序列三项。这样每次改循环代码都能自动确认闭环没坏。真实模型只用于每周一次的集成抽检，且固定 fixture 与采样参数，两者分开跑，回归结果才稳定。
+再把三个验收用例接进 CI：用 `makeStubLlm` 的固定脚本，断言 steps、最终答案、Trace 事件序列三项。这样每次改循环代码都能自动确认闭环没坏。真实模型只用于每周一次的集成抽检，且固定 fixture 与采样参数，两者分开跑，回归结果才稳定。
 
 ## MiniAgent v1 的七个文件各管哪一段
 
@@ -58,7 +58,7 @@ done
 | `trace.mjs` 三类事件 | 在控制台复现一次运行 | L5 落盘、L12 做失败归因 |
 | `run.mjs` 五步循环 | guard → 模型 → 执行 → 回注 → 收束 | L5 补 checkpoint、L8 补人工中断 |
 
-<StepBox title="五个文件搭起来（对应 examples/starter/）" :steps='[{"title":"1 · config.mjs","body":"读环境变量，定义模型、端点、MAX_STEPS=8、工具白名单","tip":"所有上限集中配置，方便评测时调参"},{"title":"2 · llm.mjs","body":"裸 HTTP 调用 + 响应规范化 + chatJson 修复重试（对应 007 / 012 讲）","tip":"把不同供应商的响应统一成 `{ content, tool_calls, usage }`"},{"title":"3 · tools.mjs","body":"每个工具导出 schema、validate、execute；写操作带幂等键","tip":"身份由调用参数显式传入，不读全局会话"},{"title":"4 · trace.mjs","body":"记录每步的 model.call / tool.call / guard.stop 与 usage","tip":"Trace 从第一天就要有，事后补几乎不可能"},{"title":"5 · run.mjs","body":"循环入口，同时也是命令行入口（不再单独写 cli.ts）","tip":"node `examples/starter/run.mjs` --stub 直接跑通"}]' />
+<StepBox title="五个文件搭起来（对应 examples/starter/）" :steps='[{"title":"1 · config.mjs","body":"读环境变量，定义模型、端点、MAX_STEPS=8、工具白名单","tip":"所有上限集中配置，方便评测时调参"},{"title":"2 · llm.mjs","body":"裸 HTTP 调用 + 响应规范化 + chatJson 修复重试（对应 007 / 012 讲）","tip":"把不同供应商的响应统一成 `{ content, tool_calls, usage }`"},{"title":"3 · tools.mjs","body":"声明工具 schema 并提供 execute() 校验；写操作带幂等键","tip":"身份由调用参数显式传入，不读全局会话"},{"title":"4 · trace.mjs","body":"记录每步的 model.call / tool.call / guard.stop 与 usage","tip":"Trace 从第一天就要有，事后补几乎不可能"},{"title":"5 · run.mjs","body":"循环入口，同时也是命令行入口（不再单独写 cli.ts）","tip":"node `examples/starter/run.mjs` --stub 直接跑通"}]' />
 
 **运行时骨架（可直接扩展）**
 
@@ -100,7 +100,7 @@ export async function agent(input: string, ctx: { userId: string; tenantId: stri
 | 参数错误后恢复 | 第一次 bad args，第二次 good args | 出现 error 事件后仍给出正确答案 |
 | 重复动作 | 连续四次相同调用 | stopped=`REPEATED_ACTION` 而不是 `STEP_LIMIT` |
 
-<Callout type="tip" title="五个文件的可运行版本" text="`examples/starter/` 提供了 config、llm、tools、trace、stub、run 的完整实现；`--stub` 模式无需密钥，可稳定复现正常、参数错误、重复动作三条轨迹，正好对应本讲的三个验收用例。三条命令见[示例代码索引](/examples/)。" />
+<Callout type="tip" title="完整的可运行版本" text="`examples/starter/` 提供了 config、llm、tools、trace、stub、run 的完整实现；`--stub` 模式无需密钥，可稳定复现正常、参数错误、重复动作三条轨迹，正好对应本讲的三个验收用例。三条命令见[示例代码索引](/examples/)。" />
 
 把三条轨迹的输出各存一份，后面 017、022、045 讲会回来对照：normal 用来确认消息链配对，param-error 用来确认错误也作为 tool 消息回注，loop 用来确认终止由程序判定而不是模型自评。这三份输出才是本阶段最实在的交付物，比记下概念更重要。
 

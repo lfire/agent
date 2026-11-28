@@ -1,9 +1,9 @@
 ---
 title: 第 009 讲 · Token、分词与计费：一次请求成本怎么算
-description: 能估算一次调用的 Token 与费用，并说出三个最有效的降本位置
+description: 能估算一次调用的 Token 与费用，并说出常见的降本位置与副作用
 ---
 
-<StageHeader stage="L1 · 大模型与上下文工程" level="★★" time="35 分钟" goal="能估算一次调用的 Token 与费用，并说出三个最有效的降本位置" prereq="007" />
+<StageHeader stage="L1 · 大模型与上下文工程" level="★★" time="35 分钟" goal="能估算一次调用的 Token 与费用，并说出常见的降本位置与副作用" prereq="007" />
 
 # 第 009 讲 · Token、分词与计费：一次请求成本怎么算
 
@@ -17,8 +17,6 @@ L0 已经能判断该不该做 Agent，并跑通第一次调用。接下来把�
 
 计费按输入 Token 与输出 Token 分别计价，输出通常更贵。Agent 的成本特殊之处在于：每一轮循环都会把**之前所有消息再发一遍**，所以第 N 步的成本近似是前 N 步历史之和，而不是常数。
 
-英文里 `agent` 这类常见词通常是一个 Token，`extraordinary` 可能被切成 `extra` + `ordinary` 两个；中文一字常占 1–2 个 Token，标点、空格、换行也都算。所以「看起来不长」的一段 JSON Schema，实际可能吃掉几千 Token——每个字段名、每层括号、每个逗号都要计数。
-
 更反直觉的是代码：`const x = 1;` 会被切成多个 Token，缩进空格也占位置。把一份 30 个工具的 schema 全部塞进请求，光工具定义就可能是 2000–4000 Token，比用户问题本身大一个数量级。
 
 精确值一律以响应里的 usage 为准；工程上只需要一个粗估做告警，例如中文按字符数 × 1.3–1.5 估算，再用真实 usage 持续校准系数。
@@ -27,7 +25,7 @@ L0 已经能判断该不该做 Agent，并跑通第一次调用。接下来把�
 
 ## 把一次调用的钱算到小数点后六位
 
-假设 system 提示词约 180 Token、用户问题 26 Token、工具声明 3 个共 210 Token、历史 4 条共 340 Token，输入合计 756 Token；模型输出 120 Token。按 `examples/atlas/fixtures.mjs` 里 `PRICE.in` 的口径，单次模型费用 = 756 × 单价 / 1e6，`eval.mjs` 的 `costBill(steps)` 就是用这个式子逐步骤累加，返回 `modelCostYuan`、`modelTokens`、`toolCalls`、retries、`p95Ms` 五个可直接对账的数。
+假设 system 提示词约 180 Token、用户问题 26 Token、工具声明 3 个共 210 Token、历史 4 条共 340 Token，输入合计 756 Token；模型输出 120 Token。按 `examples/atlas/fixtures.mjs` 里 `PRICE.in` 的口径，单次模型费用 = 756 × 输入单价 / 1e6 + 120 × 输出单价 / 1e6，`eval.mjs` 的 `costBill(steps)` 就是用这个式子逐步骤累加，返回 `modelCostYuan`、`modelTokens`、`toolCalls`、retries、`p95Ms` 五个可直接对账的数。
 
 但它只是**一次调用**。Agent 一轮任务通常有 3–6 次模型调用，且每次都要把之前所有 messages 重发一遍：第 n 次的输入包含前 n-1 次的全部输出与工具结果。所以 6 步任务的总输入不是 756×6，而是随步数近似平方增长。009 讲那条公式讲的就是这件事：`baseInput` × rounds + `perStepOutput` × `rounds(rounds-1)`/2。把 rounds 从 6 降到 4，输入 Token 大约能少四成——这是最有效的降本位置。
 
@@ -85,10 +83,10 @@ function estimate(
 | --- | --- | --- | --- |
 | 1 | 1200 | 1200 | 系统提示 + 工具定义 + 用户问题 |
 | 2 | 1320 | 2520 | 多了第 1 轮回复与工具结果 |
-| 4 | 1560 | 5640 | 历史每轮都要重发 |
-| 8 | 2040 | 12960 | 接近线性增长的输入总和 |
+| 4 | 1560 | 5520 | 历史每轮都要重发 |
+| 8 | 2040 | 12960 | 随步数近似平方累积 |
 
-**三个最有效的降本位置**
+**常见的降本位置与副作用**
 
 | 位置 | 做法 | 副作用 |
 | --- | --- | --- |

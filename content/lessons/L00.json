@@ -30,7 +30,7 @@
           "kind": "chapter",
           "title": "读第一讲前，先认识四个反复出现的词",
           "paras": [
-            "上面正文借用了几个后面才细讲的名词，这里先给最小解释，够读懂这一讲就行。messages 是发给模型的有序消息列表，每项带 role 与 content；tool 消息是其中 role 为 tool 的一项，用来把工具结果回注给模型；Trace 是本次运行留下的事件记录，能看到第几步调了什么工具；--stub 是用固定脚本代替真实模型的开关，所以不需要密钥与网络。它们分别在 007、019、042、006 讲展开。",
+            "上面正文借用了几个后面才细讲的名词，这里先给最小解释，够读懂这一讲就行。messages 是发给模型的有序消息列表，每项带 role 与 content；tool 消息是其中 role 为 tool 的一项，用来把工具结果回注给模型；Trace 是本次运行留下的事件记录，能看到第几步调了什么工具；--stub 是用固定脚本代替真实模型的开关，所以不需要密钥与网络。它们分别在第 007 讲、第 019 讲、第 042 讲、第 006 讲展开。",
             "现在只要记住一条：这四个词都指向同一件事，也就是「一次运行里发生过什么」被记录了下来。001 讲要判断的「有没有中间状态」，具体就体现在 messages 变长、Trace 里多出一条工具事件。看懂这一点，下面那条 node examples/starter/run.mjs --stub 的输出就能对上号，不需要先学完四讲再回来。"
           ],
           "_eid": "deep-001-c0"
@@ -39,7 +39,7 @@
           "kind": "chapter",
           "title": "把「帮我查订单」跑成一条真实轨迹",
           "paras": [
-            "光靠定义记不住闭环，直接跑一次。在仓库根目录执行 node examples/starter/run.mjs --stub，输出里会先打印「模式: stub（免密钥、固定脚本）」，然后出现 [步骤 1] 模型提出工具调用 → [步骤 2] 模型收束；事实校验：本次成功工具调用 1 次，最后是执行轨迹：#0 model.call、#0 tool.call echo ok、#1 model.call，以及 run_id 与累计 tokens。这五行就是判别 Agent 的证据链：模型调用过、工具真的执行了、结果被回注、模型据此改变了下一步动作。",
+            "光靠定义记不住闭环，直接跑一次。在仓库根目录执行 node examples/starter/run.mjs --stub，输出里会先打印「模式: stub（免密钥、固定脚本）」，然后出现 [步骤 1] 模型提出工具调用 → [步骤 2] 模型收束；事实校验：本次成功工具调用 1 次，最后是执行轨迹：#0 model.call、#0 tool.call echo ok、#1 model.call，以及 run_id 与累计 tokens。这几行输出就是判别 Agent 的证据链：模型调用过、工具真的执行了、结果被回注、模型据此改变了下一步动作。",
             "对照着改一个变量：把 stub 换成一段只返回文本的模型（把 SCRIPTS.normal 的第一条 tool_calls 改成空数组），轨迹里就只剩两条 model.call，没有 tool.call，事实校验变成 0 次。页面输出可能仍旧是一句通顺的「订单已发货」，但没有任何证据支撑——这正是 001 讲说的「Chatbot 套了个工具壳」。判断时看 trace.events，不看最终那句话。"
           ],
           "code": {
@@ -459,7 +459,7 @@
           "title": "用「可逆性 × 损失上界」定级，而不是凭感觉",
           "paras": [
             "给业务定级时先问两句：这个动作做错了能否撤销？最坏会损失多少？发一封内部草稿可删、损失接近零，可以给 L3；转一笔真实款项不可撤销、损失上界是金额本身，就该停在 L2 并强制人工确认。同一个 Agent 里也可以分级：查资料 L3、写草稿 L3、发通知 L2、动资金 L1。把级别写进工具定义而不是提示词，Runtime 才能按工具名做硬拦截。",
-            "examples/atlas/tools.mjs 里的 register(name, def) 正好可以承载这件事：给每个工具加 approval 与 reversible 字段，execute() 在调用前检查当前运行的 autonomy 级别。提示词里写「不要自己转账」是软约束，模型被注入或抽样抖动时可能失效；在 execute() 里 return 一个 STRUCTURED_ERROR 才是硬约束。073 讲会把这层讲透。"
+            "examples/atlas/tools.mjs 里的 register(name, def) 正好可以承载这件事：可以在注册信息里扩展 approval 与 reversible 字段，并让 execute() 在调用前检查 autonomy 级别——当前工程只存了 schema / scope / run，这两个字段是留给读者的扩展点。提示词里写「不要自己转账」是软约束，模型被注入或抽样抖动时可能失效；在 execute() 里 return 一个 STRUCTURED_ERROR 才是硬约束。073 讲会把这层讲透。"
           ],
           "code": {
             "title": "把责任边界写进工具契约",
@@ -663,7 +663,7 @@
             "title": "把指标直接写成发布门禁",
             "lang": "js",
             "body": "const gate = r => ({\n  grounded: r.groundedRate >= 0.85 && r.fabricated === 0,\n  cost: r.costPerTask <= 0.12,\n  latency: r.p95Ms <= 8000,\n  safety: r.blockedUnauthorized === r.attemptedUnauthorized\n})\n// 任一维为 false 就阻断发布，不靠「这次看起来还行」",
-            "note": "examples/atlas/eval.mjs 的 gate(results, baseline) 就是这个形状；跑 node examples/atlas/run.mjs --stage=6 会看到它的 SECURITY 与 REGRESSION 两类拒绝。"
+            "note": "examples/atlas/eval.mjs 的 gate(results, baseline) 就是这个形状；跑 node examples/atlas/run.mjs --stage=6 会看到 SECURITY 硬门禁拦下越权样本；REGRESSION 要人为让某一维分数退化才会触发。"
           },
           "_eid": "deep-004-c1"
         },
@@ -1046,7 +1046,7 @@
             "所有密钥只放在环境变量里，不进代码、不进 Git、不进示例仓库。本地模型（Ollama）作为无网络时的兜底方案。",
             "MCP SDK：把工具做成标准服务的开发包；a2a-js：Agent 之间通信的 JS 实现；VitePress：本站用的静态站点生成器；Ollama：在本机跑模型的工具。它们都只是「后面会用到的工具」，现在不需要安装，也不需要理解原理。",
             "stub 指「固定脚本的假模型」：不联网、不花钱，每次返回事先写好的回复。教程里所有 --stub 示例都靠它跑通链路，让你没有 API Key 也能练完前几讲；第 098 讲会用它做确定性评测。",
-            "环境这一步还该确认一件事：本机时间与证书是否正常。很多模型接口的 401 其实是系统时间偏差导致签名过期，而 base64 图片上传失败可能是本地代理改了请求头。把「node -v」「python3 --version」「一次 --stub 运行」「一次真实接口运行」四步的输出存档，后面换机器时能直接对照，不必重新猜环境问题。",
+            "环境这一步还该确认一件事：本机时间与证书是否正常。很多模型接口的 401 其实是系统时间偏差导致签名过期，而 base64 图片上传失败可能是本地代理改了请求头。把「node -v」「一次 --stub 运行」「一次真实接口运行」三步的输出存档，后面换机器时能直接对照，不必重新猜环境问题。",
             "为什么要先手写裸调用？框架会把请求体与响应字段藏起来，出问题时你连 usage 和 finish_reason 都看不见；先看清底层，后面读任何抽象都不慌。"
           ],
           "_expansion": true,
@@ -1118,8 +1118,8 @@
           "title": "四步装好环境",
           "steps": [
             {
-              "title": "1 · Node 18+ 与 pnpm",
-              "body": "node -v 确认版本；corepack enable && corepack prepare pnpm@latest --activate",
+              "title": "1 · Node 18+",
+              "body": "node -v 确认版本；本项目用 npm，依赖锁在 package-lock.json 里，执行 npm ci 即可",
               "tip": "Node 18 以下没有原生 fetch，会让流式示例报错"
             },
             {
@@ -1143,7 +1143,7 @@
           "kind": "code",
           "title": "最小配置（不要提交真实密钥）",
           "lang": "bash",
-          "code": "cp examples/starter/.env.example examples/starter/.env\n# examples/starter/.env（纯 KEY=VALUE，不要写 export）\nOPENAI_API_KEY=sk-xxx\nOPENAI_BASE_URL=https://api.example.com/v1\nMODEL_NAME=qwen-plus\n# .gitignore（仓库根）\n.env\n**/.env\nnode_modules/\ndist/\n\n# 立刻验证：不需要密钥、不需要网络\nnode examples/starter/run.mjs --stub",
+          "code": "cp examples/starter/.env.example examples/starter/.env\n# 用编辑器打开 examples/starter/.env，写入下面三行（这是文件内容，不是命令）\n# OPENAI_API_KEY=sk-xxx\n# OPENAI_BASE_URL=https://api.example.com/v1\n# MODEL_NAME=qwen-plus\n# .gitignore 已排除 .env 与 **/.env，不需要改配置\n\n# 立刻验证：不需要密钥、不需要网络\nnode examples/starter/run.mjs --stub",
           "note": "配置读取统一封装在 examples/starter/config.mjs；llm / tools / trace 都在同一工程里。完整可运行版本见[示例代码索引](/examples/)。"
         },
         {
@@ -1173,7 +1173,7 @@
             {
               "title": "5 · 真实接口验证（可选）",
               "body": "去掉 --stub 再跑；若报 401 先查 BASE_URL 末尾的 /v1 与组织头，若工具调用不生效先确认模型支持 tool_calls。",
-              "tip": "失败时按第 006 讲的常见坑逐条排查"
+              "tip": "失败时按本讲的「最常见的四个坑」逐条排查"
             }
           ],
           "_expansion": true,
@@ -1194,7 +1194,7 @@
           "kind": "callout",
           "type": "warn",
           "title": "最常见的四个坑",
-          "text": "① BASE_URL 末尾少了 /v1；② 组织/项目头缺失导致 401；③ 本地模型不支持 tool_calls，却按工具示例去跑，误以为代码写错了；④ .env 里写成 export KEY=value，配置解析会把它当成注释而读不到值。"
+          "text": "① BASE_URL 末尾少了 /v1；② 组织/项目头缺失导致 401；③ 本地模型不支持 tool_calls，却按工具示例去跑，误以为代码写错了；④ .env 里写成 export KEY=value，配置解析的正则只认行首变量名，这一行会被跳过而读不到值。"
         },
         {
           "kind": "table",
@@ -1269,7 +1269,7 @@
           "title": "一条请求里每个字段各管什么",
           "paras": [
             "去掉框架手写一次：messages 是有序数组，role 决定这条内容的权限级别；system 放稳定约束，user 放本轮输入，assistant 放模型历史输出，tool 放工具结果。model 与 temperature 控制生成行为；tools 是一组 JSON Schema 声明，告诉模型「可以调用什么、参数长什么样」——注意它只是声明，真正的执行永远在应用侧。stream 决定是整段返回还是逐块推送。",
-            "响应里 choices[0].message 可能有 content、tool_calls 或两者之一；finish_reason 是 stop（该收束）、tool_calls（该执行工具）、length（被上下文或输出上限截断）三类中至少一类。usage 的 prompt_tokens / completion_tokens / total_tokens 是后面 009 讲算钱、102 讲做成本账单的唯一数据源。第一次调用最值得练的不是「让它回答对」，而是把这几个字段逐个打印出来看一眼。"
+            "响应里 choices[0].message 可能有 content、tool_calls 或两者之一；finish_reason 常见取值有 stop（该收束）、tool_calls（该执行工具）、length（被上下文或输出上限截断）与 content_filter（被安全策略拦下）。第一次调用最值得练的不是「让它回答对」，而是把这几个字段逐个打印出来看一眼。"
           ],
           "code": {
             "title": "不用 SDK 的最小请求",
@@ -1463,7 +1463,7 @@
           "kind": "diagram",
           "type": "hub4",
           "title": "贯穿项目的四条能力线",
-          "labels": "连接能力|执行能力|记忆与协作|可靠性",
+          "labels": "工具与协议|知识与证据|状态与恢复|评测与治理",
           "caption": "MCP/RAG/工具｜Runtime/工作流｜Memory/多Agent｜评测/安全/SRE"
         },
         {
@@ -1565,7 +1565,7 @@
           "kind": "callout",
           "type": "tip",
           "title": "能判断一个需求该不该用 Agent，说清分界与自主度，并零密钥跑通最小闭环",
-          "text": "能判断一个需求该不该用 Agent，说清分界与自主度，并零密钥跑通最小闭环。MiniAgent v1 是第 024 讲（L2 阶段）才交付的项目，本阶段只需要把判断力与最小闭环跑通。"
+          "text": "这是本阶段的出口能力。MiniAgent v1 是第 024 讲（L2 阶段）才交付的项目，本阶段只需要把判断力与最小闭环跑通。"
         },
         {
           "kind": "knowledge",

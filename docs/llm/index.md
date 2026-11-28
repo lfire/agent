@@ -52,7 +52,7 @@ node examples/atlas/run.mjs                      # 一次跑完全部 14 条断�
 
 | # | 讲名 | 难度 | 建议用时 | 出口目标 |
 | --- | --- | --- | --- | --- |
-| 009 | [Token、分词与计费：一次请求成本怎么算](/llm/token-cost) | ★★ | 35 分钟 | 能估算一次调用的 Token 与费用，并说出三个最有效的降本位置 |
+| 009 | [Token、分词与计费：一次请求成本怎么算](/llm/token-cost) | ★★ | 35 分钟 | 能估算一次调用的 Token 与费用，并说出常见的降本位置与副作用 |
 | 010 | [Message 与角色：system / user / assistant / tool](/llm/messages) | ★★ | 30 分钟 | 能手工构造一条完整消息链，并判断某类信息该放在哪个角色里 |
 | 011 | [采样参数：temperature / top_p / seed 与可复现性](/llm/sampling) | ★★ | 25 分钟 | 能按任务类型设置采样参数，并解释为什么评测必须固定随机性 |
 | 012 | [结构化输出：JSON Schema、解析器与修复重试](/llm/structured-output) | ★★ | 35 分钟 | 能让模型稳定返回可解析的结构，并写出有上限的修复重试 |

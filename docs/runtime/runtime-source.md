@@ -29,7 +29,7 @@ while (!`isDone(state)`) 的循环条件由程序判定；每轮第一句是 `th
 
 读 `examples/atlas/runtime.mjs` 时按六处对照：① `for (step < maxSteps)` 是步数硬预算；② `trace.emit model.call` 保证每轮模型调用可计账；③ `messages.push(assistant)` 与后面的 `messages.push(tool)` 保证消息链配对；④ `seen` Map 保证重复动作在执行前被拦；⑤ `CLAIM_WITHOUT_EVIDENCE` 保证收束答案有证据；⑥ `checkpoints.push` 保证任意一步的状态可恢复。
 
-再看 `execute()` 一侧的两处：`tools.mjs` 的 scope 复验保证身份不被模型入参覆盖，effects Map 保证写操作幂等。八处合起来，就是这个 Runtime 相对「把模型输出直接当结果」多出来的全部工程价值。[第 048 讲](/runtime/runtime-source)的通关标准不是背下这八条，而是能指着源码行号说出来。
+再看 `execute()` 一侧的两处：`tools.mjs` 的 scope 复验保证身份不被模型入参覆盖，effects Map 保证写操作幂等。八处合起来，就是这个 Runtime 相对「把模型输出直接当结果」多出来的全部工程价值。本讲的通关标准不是背下这八条，而是能指着源码行号说出来。
 
 ## 用四个变体验证自己真的读懂了
 

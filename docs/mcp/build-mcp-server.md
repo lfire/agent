@@ -72,7 +72,7 @@ const rows = await db.query(assertReadOnly(args.sql), { maxRows: 200, timeoutMs:
 
 > 静态解析 + 数据库只读账号 + 行数上限，三者叠加才算受控执行。
 
-**三个失败用例与结构化错误**
+**五个失败用例与结构化错误**
 
 | 用例 | 应该返回 | retryable |
 | --- | --- | --- |

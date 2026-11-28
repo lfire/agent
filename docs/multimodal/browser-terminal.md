@@ -47,7 +47,7 @@ function slim(html: string) {
 
 但瘦身不等于可信。回注时仍要作为 tool 消息并标注边界，浏览器工具还要有域名白名单、只读/提交前确认与每步截图。截图用于回溯，不能替代提交前的人工确认。
 
-DOM 瘦身的体积对照很直观：一份新闻页原始 HTML 约 210KB，去掉 script/style/nav/footer 后约 46KB，再剥离无用属性与注释后约 38KB，转成文本约 9KB。按中文文本粗估，最终 9KB 对应几千 Token，而把原始 HTML 直接塞进请求会是数万 Token。把每步体积记进 Trace，能直接看出是哪一类标签在吃预算。
+另一份新闻页的逐阶段实测：原始 HTML 约 210KB，去掉 script/style/nav/footer 后约 46KB，再剥离无用属性与注释后约 38KB，转成纯文本约 9KB；[第 095 讲](/multimodal/browser-terminal)正文里的 480KB → 8–15KB 是另一份页面，两者不是同一组数字。按中文文本粗估，最终 9KB 对应几千 Token，而把原始 HTML 直接塞进请求会是数万 Token。把每步体积记进 Trace，能直接看出是哪一类标签在吃预算。
 
 瘦身还要防「把正文也删了」：有些站点把主要内容放在带 role 属性的 div 里，按 class 或 aria-hidden 粗暴删除会丢正文。给瘦身函数配一组页面样本，断言关键段落仍在，再拿去跑真实采集。
 

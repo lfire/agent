@@ -37,7 +37,7 @@ L0：模型只把发票信息整理成一段文字，人自己决定报不报。
 
 给业务定级时先问两句：这个动作做错了能否撤销？最坏会损失多少？发一封内部草稿可删、损失接近零，可以给 L3；转一笔真实款项不可撤销、损失上界是金额本身，就该停在 L2 并强制人工确认。同一个 Agent 里也可以分级：查资料 L3、写草稿 L3、发通知 L2、动资金 L1。把级别写进工具定义而不是提示词，Runtime 才能按工具名做硬拦截。
 
-`examples/atlas/tools.mjs` 里的 `register(name, def)` 正好可以承载这件事：给每个工具加 approval 与 reversible 字段，`execute()` 在调用前检查当前运行的 autonomy 级别。提示词里写「不要自己转账」是软约束，模型被注入或抽样抖动时可能失效；在 `execute()` 里 return 一个 `STRUCTURED_ERROR` 才是硬约束。073 讲会把这层讲透。
+`examples/atlas/tools.mjs` 里的 `register(name, def)` 正好可以承载这件事：可以在注册信息里扩展 approval 与 reversible 字段，并让 `execute()` 在调用前检查 autonomy 级别——当前工程只存了 schema / scope / run，这两个字段是留给读者的扩展点。提示词里写「不要自己转账」是软约束，模型被注入或抽样抖动时可能失效；在 `execute()` 里 return 一个 `STRUCTURED_ERROR` 才是硬约束。073 讲会把这层讲透。
 
 **把责任边界写进工具契约**
 

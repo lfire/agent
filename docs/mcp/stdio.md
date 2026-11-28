@@ -57,7 +57,7 @@ rl.on('line', line => {
 
 ## 用一条真实消息验证端点
 
-验证方式不是「启动没报错」，而是手工喂一行并比对输出：向 stdin 写入 `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{...}}`，检查 stdout 是否恰好一行合法的 initialize 结果，且 stderr 里只有日志。再喂 `tools/list`，检查返回的每个工具都有 name、description、`inputSchema` 三个字段——缺 `inputSchema` 时 Client 侧无法生成参数，模型会开始编造字段。
+验证方式不是「启动没报错」，而是手工喂一行并比对输出：向 stdin 写入一行完整的 initialize 请求（即下方代码块里的第一个报文），检查 stdout 是否恰好一行合法的 initialize 结果，且 stderr 里只有日志。再喂 `tools/list`，检查返回的每个工具都有 name、description、`inputSchema` 三个字段——缺 `inputSchema` 时 Client 侧无法生成参数，模型会开始编造字段。
 
 把这两条请求写成一个 shell 测试脚本，每改一次 Server 就跑一次。[第 031 讲](/mcp/build-mcp-server)做完整 Server 时，这份脚本会扩成含权限、限流、错误码的四组断言。可运行、可重复，是这一阶段所有示例的共同标准。
 
@@ -123,13 +123,3 @@ await client.close() // 关掉子进程，避免僵尸进程
 | 3 | `Client.callTool()` | 返回结构化 text | 路径校验或参数 schema 有问题 |
 
 <CheckList id="check-028" title="stdio 联调自检" items="Server 的日志全部走 stderr|Inspector 能单独列出工具|Client 能拉到 tools/list|tools/call 返回结构化结果|关闭 Client 时子进程一起退出" />
-
-**stdio 调试三步**
-
-| 顺序 | 做什么 | 为什么 |
-| --- | --- | --- |
-| 1 | 单独跑 Server + Inspector | 先确认协议流干净，日志没写进 stdout |
-| 2 | 接 Client 拉 `tools/list` | 确认能力清单与 schema 正确 |
-| 3 | 再接模型跑 `tools/call` | 此时报错只可能来自参数或权限 |
-
-<CheckList id="wrap-028" title="日志全部走 stderr" items="日志全部走 stderr|先用 Inspector 单独验证 Server|关闭 Client 时子进程一起退出" />

@@ -78,8 +78,6 @@ const user = {
 
 <Callout type="tip" title="改两个参数，亲眼看采样与重试" text="跑 `node examples/starter/run.mjs --stub` 观察 usage 与消息链；再改 `examples/starter/llm.mjs` 里 `chatJson()` 的 `maxRetry` 或 `temperature`，比较输出与重试次数。改完记得还原，后面的 stub 回归依赖固定配置。" />
 
-<CheckList id="stage-accept-016" title="能按 usage 复算一次调用成本" items="能按 usage 复算一次调用成本|能稳定拿到并解析结构化输出|能按任务类型给出模型路由理由" />
-
 <CheckList id="stage-accept-016" title="L1 阶段验收标准" items="能按 usage 复算一次调用成本|能稳定拿到并解析结构化输出|能按任务类型给出模型路由理由" />
 
 <KnowledgeCard title="L1 阶段收束" points="Token 是成本与窗口的共同单位|messages 是模型唯一的输入状态|结构化输出要有解析与修复上限|上下文要按预算分配而非只求不超" pitfalls="用高温做结构化抽取|把外部文本拼进 system|全站只用同一个模型" summary="把一次调用变成可计算、可控制、可复现的工程对象。" />

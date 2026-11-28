@@ -19,15 +19,13 @@ Faithfulness 问「答案里的结论能不能被引用片段支持」：Recall 
 
 权限隔离必须单独设成硬门禁，不参与加权平均。把它混进平均分，一次跨租户召回会被 99 次正常召回稀释，报表上完全看不出来——这是评测设计里最危险的一类错误。
 
-为什么权限隔离要单列硬门禁？把它混进 Recall 或 Faithfulness 的平均分，一次跨租户召回会被 99 次正常召回稀释，报表上完全看不出来。
-
 评测报告要能定位到具体样本：除了总分，输出每个 case 的六层分数与失败断言列表。这样「Faithfulness 掉了 3 分」能直接跳到是哪几条 case 的引用校验失败，而不是重新跑一遍全量。把报告与 `run_id`、数据版本、模型快照一起存档，跨版本比较才有意义。
 
 ## 把检索和生成分开量，才找得到根因
 
 评测集 50 条，每条标注「相关块集合」与「标准答案要点」。检索侧看 `Recall@K`（正确块是否进前 K 条）、`MRR`（第一个正确块排在第几位）、权限过滤通过率；生成侧看答案要点覆盖率、引用有效率、拒答正确率。若 `Recall@5=0.92` 而答案覆盖率只有 0.71，问题在生成或精排；若 `Recall@5=0.55`，再怎么调提示词也没用。
 
-一个具体复盘：某次上线后答案质量掉了 9 分，团队先怀疑模型升级，把提示词改了三版没起色；分开量化后发现 `Recall@5` 从 0.91 掉到 0.62，根因是文档导入时 `heading_path` 丢失导致分块边界错位。[第 099 讲](/production/trace-regression)的失败归因、[第 040 讲](/rag/rag-evaluation)的评测分层，价值都在于把「感觉变差了」变成「哪一层的哪个指标掉了」。
+一个具体复盘：某次上线后答案质量掉了 9 分，团队先怀疑模型升级，把提示词改了三版没起色；分开量化后发现 `Recall@5` 从 0.91 掉到 0.62，根因是文档导入时 `heading_path` 丢失导致分块边界错位。[第 099 讲](/production/trace-regression)的失败归因、本讲的评测分层，价值都在于把「感觉变差了」变成「哪一层的哪个指标掉了」。
 
 **最小评测集的一条样本**
 
@@ -78,7 +76,7 @@ assert(metrics.acl.every(Boolean), '权限隔离未通过，禁止上线')
 
 <StepBox title="固定 fixture 跑一次全链路" :steps='[{"title":"固定 fixture 跑一次全链路","body":"记录 Recall@8、MRR、Faithfulness","tip":"数据版本写进记录"},{"title":"人为把正确片段排到第 9 位","body":"观察 Recall 掉而 MRR 变化","tip":"定位是召回还是排序"},{"title":"把权限隔离单独设硬门禁","body":"不参与加权平均","tip":"一次越权即不通过"}]' />
 
-**最小评测集要覆盖三类样本**
+**最小评测集要覆盖的样本类型**
 
 | 样本类型 | 期望行为 | 断言 |
 | --- | --- | --- |
@@ -89,7 +87,7 @@ assert(metrics.acl.every(Boolean), '权限隔离未通过，禁止上线')
 
 <Callout type="tip" title="用第 2 组断言验证引用与拒答" text="跑 `node examples/atlas/run.mjs --stage=2`，三条断言分别覆盖带引用答案、资料不足拒答、跨租户隔离。想单独看一次召回，用[示例代码索引](/examples/)里的 `node --input-type=module -e` 写法调 `answerWithCitations()`。" />
 
-<CheckList id="stage-accept-040" title="Recall@8 与 Faithfulnes" items="Recall@8 与 Faithfulness 分开报告|权限隔离一票否决|无依据问题能明确拒答" />
+<CheckList id="stage-accept-040" title="Recall@8 与 Faithfulness" items="Recall@8 与 Faithfulness 分开报告|权限隔离一票否决|无依据问题能明确拒答" />
 
 <Callout type="tip" title="构建可更新" text="构建可更新、可鉴权、可评估、会拒答的知识库" />
 

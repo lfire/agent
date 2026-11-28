@@ -5,15 +5,11 @@
 // 由 tools/course/gen_course.py 从 content/ 生成；修改正文请改数据源。
 
 cp examples/starter/.env.example examples/starter/.env
-# examples/starter/.env（纯 KEY=VALUE，不要写 export）
-OPENAI_API_KEY=sk-xxx
-OPENAI_BASE_URL=https://api.example.com/v1
-MODEL_NAME=qwen-plus
-# .gitignore（仓库根）
-.env
-**/.env
-node_modules/
-dist/
+# 用编辑器打开 examples/starter/.env，写入下面三行（这是文件内容，不是命令）
+# OPENAI_API_KEY=sk-xxx
+# OPENAI_BASE_URL=https://api.example.com/v1
+# MODEL_NAME=qwen-plus
+# .gitignore 已排除 .env 与 **/.env，不需要改配置
 
 # 立刻验证：不需要密钥、不需要网络
 node examples/starter/run.mjs --stub

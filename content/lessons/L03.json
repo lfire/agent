@@ -20,9 +20,7 @@
             "但协议不是免费的：它带来进程/网络边界、版本协商、序列化与运维成本。如果只有一个应用、两三个内部函数，直接写在代码里更简单。判断标准是「能力是否需要被多个 Host 复用、是否需要独立授权与发布」。",
             "假设有 5 个 Host（IDE 插件、客服后台、CLI、Web 助手、内部运维平台），8 个业务系统（订单、物流、CRM、文档库、工单、账务、代码仓库、监控）。每个 Host 各自实现一遍 8 个系统的适配、鉴权与错误约定，就是 40 份代码；每接一个新系统要改 5 处，每加一个 Host 要写 8 处。",
             "把能力做成 MCP Server 后，8 个 Server 各实现一次，5 个 Host 各实现一次协议客户端，合计 13 份集成代码。新增系统只写 1 个 Server，新增 Host 只写 1 个 Client。这就是 N×M → N+M。",
-            "但协议省的是**重复的客户端适配**，不是适配本身：每个新工具仍要写 schema、权限、错误处理与审计。所以判断标准很实际——能力是否被多个 Host 复用、是否需要独立授权与发布。只有一个应用、两三个内部函数时，直接写函数更快。",
             "三个「不该拆 Server」的判据很实用：调用只在单进程内发生且延迟要求低于 5ms；能力的生命周期与应用完全相同、不会独立发布；团队没有人能负责这个服务的健康检查与值班。任意一条成立，先写成应用内模块，等真的出现第二个 Host 再抽出来。过早拆服务带来的版本协商与运维成本，往往比重复几行适配代码更高。",
-            "N×M 到 N+M 容易让人误以为协议能省掉所有适配。每接一个新工具，仍要写 schema、权限与错误处理；协议省的是「每个客户端各写一遍」的重复。所以工具少、客户端单一时，直接写函数反而更快。",
             "再算一笔运维账：Server 独立后，每次协议升级要重新协商版本，每个 Server 都要有 owner 与健康检查。若团队规模只有两三人，13 份集成代码省下的重复劳动，可能还抵不上维护 8 个独立进程的成本。把「谁来值班」也写进选型结论，是这讲最容易被漏掉的一行。"
           ],
           "_expansion": true,
@@ -162,7 +160,7 @@
           "title": "握手三段报文与各自的信任含义",
           "paras": [
             "握手时序看着抽象，其实只有三步：协商版本、拉清单、按名调用。先记住这三步，再看每一步谁负责信任。",
-            "第一段 Client → Server：initialize，带 protocolVersion、capabilities（声明自己支持 tools / resources / sampling 中的哪些）与 clientInfo。Server 回一段版本与能力声明；双方不一致就要协商降级，而不是各自假设。",
+            "第一段 Client → Server：initialize，带 protocolVersion、capabilities（声明自己支持 tools / resources / prompts 中的哪些）与 clientInfo。Server 回一段版本与能力声明；双方不一致就要协商降级，而不是各自假设。",
             "第二段 Client → Server：notifications/initialized，表示握手完成。注意方向是发给 Server，不是发给 Host——这一步常被画反，导致后面「清单什么时候可缓存」的理解出错。",
             "第三段才是 tools/list、resources/list，Server 返回带 schema 的能力清单。之后每次 tools/call 都要重新鉴权：清单可能随租户、权限、版本变化，它是展示层，不是安全边界。把这三段分开记，排查「工具为什么不可见」时能立刻定位到是协商、清单还是调用阶段。",
             "Server 声明能力并保证自己不越权；Client 负责协议、超时、重连与清单缓存；Host 负责把能力呈现给模型、决定哪些工具进入本次上下文，并在执行前做用户确认。",
@@ -586,7 +584,7 @@
           "kind": "chapter",
           "title": "用一条真实消息验证端点",
           "paras": [
-            "验证方式不是「启动没报错」，而是手工喂一行并比对输出：向 stdin 写入 {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{...}}，检查 stdout 是否恰好一行合法的 initialize 结果，且 stderr 里只有日志。再喂 tools/list，检查返回的每个工具都有 name、description、inputSchema 三个字段——缺 inputSchema 时 Client 侧无法生成参数，模型会开始编造字段。",
+            "验证方式不是「启动没报错」，而是手工喂一行并比对输出：向 stdin 写入一行完整的 initialize 请求（即下方代码块里的第一个报文），检查 stdout 是否恰好一行合法的 initialize 结果，且 stderr 里只有日志。再喂 tools/list，检查返回的每个工具都有 name、description、inputSchema 三个字段——缺 inputSchema 时 Client 侧无法生成参数，模型会开始编造字段。",
             "把这两条请求写成一个 shell 测试脚本，每改一次 Server 就跑一次。第 031 讲做完整 Server 时，这份脚本会扩成含权限、限流、错误码的四组断言。可运行、可重复，是这一阶段所有示例的共同标准。"
           ],
           "_eid": "deep-028-c1"
@@ -653,42 +651,6 @@
             "tools/call 返回结构化结果",
             "关闭 Client 时子进程一起退出"
           ]
-        },
-        {
-          "kind": "table",
-          "title": "stdio 调试三步",
-          "headers": [
-            "顺序",
-            "做什么",
-            "为什么"
-          ],
-          "rows": [
-            [
-              "1",
-              "单独跑 Server + Inspector",
-              "先确认协议流干净，日志没写进 stdout"
-            ],
-            [
-              "2",
-              "接 Client 拉 tools/list",
-              "确认能力清单与 schema 正确"
-            ],
-            [
-              "3",
-              "再接模型跑 tools/call",
-              "此时报错只可能来自参数或权限"
-            ]
-          ]
-        },
-        {
-          "kind": "checklist",
-          "id": "wrap-028",
-          "title": "日志全部走 stderr",
-          "items": [
-            "日志全部走 stderr",
-            "先用 Inspector 单独验证 Server",
-            "关闭 Client 时子进程一起退出"
-          ]
         }
       ]
     },
@@ -710,7 +672,6 @@
             "本地 stdio 下，进程死了请求就没了，重试的语义很干净。换成 HTTP 之后，会出现「请求到底执行了没有」这个经典问题：客户端超时断开，服务端可能已经把退款提交了。所以每个写类调用必须带幂等键，并且断线后先按 session id / task id 查询状态，而不是盲目重发。",
             "传统 SSE 需要两条通道：一条 GET 长连接收服务端推送，一条 POST 发客户端请求；两条通道要分别处理重连、鉴权与网关超时，故障面翻倍。Streamable HTTP 把收发收敛到单个端点，可返回普通 JSON 也可返回 SSE 流，更容易走网关、做观测与鉴权，是生产默认选择。",
             "还有一条运维经验：网关超时必须大于单次工具超时。否则网关先断，应用以为失败而重试，服务端其实还在跑，最后产生两次副作用。",
-            "为什么推荐 Streamable HTTP 单端点？传统 SSE 要维护一条推送长连接和一条 POST 通道，重连、鉴权与网关超时各处理一遍，故障面直接翻倍。",
             "远程调用还要区分「连接断了」与「任务还在跑」：前者按 session id 重连并补偿事件，后者按 task id 查询状态，两条路径不能混。把这两种恢复分别写成评测用例，注入一次断网与一次服务端超时，断言都不会产生重复写操作。"
           ],
           "_expansion": true,
@@ -872,10 +833,7 @@
           "paras": [
             "连接层：谁可以连这个 Server（Token / mTLS / OAuth）。能力层：这个身份能看到哪些 tools / resources（能力清单按租户过滤）。参数层：这次调用的参数是否在允许范围内（路径白名单、SQL 只读、域名白名单）。",
             "三层都要有，且第三层最容易漏：很多系统在 tools/list 时做了过滤，却在 tools/call 时不再校验，导致模型直接按名字调用一个未授权工具。",
-            "能力层回答「这个身份能看到哪些 tools / resources」：tools/list 按租户过滤。",
-            "很多系统在 tools/list 做了过滤就以为安全了，但模型可以直接按名字发 tools/call 调用一个未列出的工具——清单是展示层，不是安全边界。正确做法是在 CallToolRequestSchema 的 handler 里重新读 policy.allowed(identity, name)，再用 schema 解析参数，最后 assertScope 检查路径/租户/域名。",
             "身份必须从可信上下文取（连接建立时由 Host 注入），永远不要读模型传来的 userId 或 tenantId。这条规则在第 018 讲的工具契约里出现过，到了协议层只是换了个执行位置，本质没变。",
-            "授权最容易漏的是「每次调用重新校验」。很多实现在 tools/list 时按租户过滤了清单，tools/call 却直接执行，模型只要按名字调用就能绕过。清单是展示层，服务端校验才是边界。",
             "权限矩阵最好能反向查询：给定工具名，列出所有可调用的角色与 scope；给定角色，列出它能碰到的全部工具。两张视图都能从同一份配置生成，评审时用哪张都能对上。把配置放进仓库并加一条 CI 断言：任何工具没有 owner 或没有 scope 就不允许注册。"
           ],
           "_expansion": true,
@@ -885,7 +843,7 @@
           "kind": "chapter",
           "title": "三层权限，少一层就漏",
           "paras": [
-            "连接层回答「谁可以连这个 Server」：Token、mTLS 或 OAuth。工具层回答「这个身份能看见并调用哪些工具」：toolsList(identity) 按 scope 过滤，execute() 再复验一次 `if (def.scope.length && !def.scope.includes(ctx.identity.role)) return fail('FORBIDDEN', …)`。参数层回答「这次调用的参数是否在允许范围内」：路径白名单、SQL 只读、域名白名单、金额上限、租户隔离。",
+            "工具层回答「这个身份能看见并调用哪些工具」：toolsList(identity) 按 scope 过滤，execute() 再复验一次 `if (def.scope.length && !def.scope.includes(ctx.identity.role)) return fail('FORBIDDEN', …)`。",
             "为什么工具层要验两次：清单过滤只是「不给模型看见」，模型仍可能从历史、文档或注入内容里猜出工具名直接发起调用。examples/atlas/tools.mjs 的注释专门写了「清单按身份过滤；但调用时仍会重新校验」，第 100 讲的越权红队就有一条样本专门打这个缺口。参数层更不能省——即使工具合法，把 tenantId 写成别人的租户一样是数据泄漏。"
           ],
           "code": {
@@ -926,15 +884,6 @@
           ],
           "answer": 1,
           "explain": "清单是展示层，不是安全边界。每次调用都要在服务端重新鉴权。"
-        },
-        {
-          "kind": "code",
-          "title": "每次调用都重新校验，而不只在列清单时",
-          "lang": "ts",
-          "code": "server.setRequestHandler(CallToolRequestSchema, async (req, ctx) => {\n  // 1) 能力层：不依赖 tools/list 的过滤结果\n  const ability = await policy.allowed(ctx.identity, req.params.name)\n  if (!ability) throw new McpError('FORBIDDEN')\n  // 2) 参数层：schema 解析 + 作用域断言\n  const args = schemaOf(req.params.name).parse(req.params.arguments)\n  assertScope(ability.scope, args) // 路径前缀 / 只读 SQL / 域名白名单\n  // 3) 身份注入：覆盖模型可能夹带的字段\n  return run(\n    req.params.name,\n    { ...args, tenantId: ctx.identity.tenantId },\n    ctx.identity\n  )\n})",
-          "note": "examples/atlas/tools.mjs 的 execute() 就是这段逻辑的可运行版。",
-          "_expansion": true,
-          "_eid": "030-b"
         },
         {
           "kind": "checklist",
@@ -1036,7 +985,7 @@
         },
         {
           "kind": "table",
-          "title": "三个失败用例与结构化错误",
+          "title": "五个失败用例与结构化错误",
           "headers": [
             "用例",
             "应该返回",
@@ -1241,7 +1190,7 @@
         },
         {
           "kind": "steps",
-          "title": "给新 Server 分配 serverNam",
+          "title": "给新 Server 分配 serverName 前缀",
           "steps": [
             {
               "title": "给新 Server 分配 serverName 前缀",
@@ -1321,7 +1270,7 @@
           "kind": "callout",
           "type": "tip",
           "title": "自研 MCP Server",
-          "text": "自研 MCP Server，并治理多个远程服务"
+          "text": "这是 L3 的出口能力；下一阶段解决知识从哪来。"
         },
         {
           "kind": "knowledge",

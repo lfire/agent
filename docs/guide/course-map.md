@@ -52,7 +52,7 @@ node examples/atlas/run.mjs
 
 > 两条命令都不需要密钥。它们能跑通，才说明当前阶段的代码与文档是一致的。
 
-<ConceptDiagram type="hub4" title="贯穿项目的四条能力线" labels="连接能力|执行能力|记忆与协作|可靠性" caption="MCP/RAG/工具｜Runtime/工作流｜Memory/多Agent｜评测/安全/SRE" />
+<ConceptDiagram type="hub4" title="贯穿项目的四条能力线" labels="工具与协议|知识与证据|状态与恢复|评测与治理" caption="MCP/RAG/工具｜Runtime/工作流｜Memory/多Agent｜评测/安全/SRE" />
 
 **三条学习路线**
 
@@ -78,6 +78,6 @@ node examples/atlas/run.mjs
 
 <Callout type="tip" title="怎么标记自己的进度" text="每阶段结束打一个 git tag（如 stage-L2），并保存一份当时的 `examples/atlas` 自检输出。后面读框架源码或做评测时，可以拿自己的实现逐点对照，而不是只看别人的抽象；进度打卡只记「看过」，tag 才记「做出来过」。" />
 
-<Callout type="tip" title="能判断一个需求该不该用 Agent，说清分界与自主度，并零密钥跑通最小闭环" text="能判断一个需求该不该用 Agent，说清分界与自主度，并零密钥跑通最小闭环。MiniAgent v1 是[第 024 讲](/tools/mini-agent-v1)（L2 阶段）才交付的项目，本阶段只需要把判断力与最小闭环跑通。" />
+<Callout type="tip" title="能判断一个需求该不该用 Agent，说清分界与自主度，并零密钥跑通最小闭环" text="这是本阶段的出口能力。MiniAgent v1 是[第 024 讲](/tools/mini-agent-v1)（L2 阶段）才交付的项目，本阶段只需要把判断力与最小闭环跑通。" />
 
 <KnowledgeCard title="导学阶段收束" points="Agent = 带观测反馈的动作闭环|自主度要与审批回滚能力一起升级|五层技术地图用于定位问题|主线项目逐阶段长大" pitfalls="跳过导学直接抄框架代码|把整站当成文档站来读" summary="后面每一讲都要动手跑，并验证边界与失败表现。" />

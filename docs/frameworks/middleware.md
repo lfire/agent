@@ -23,7 +23,7 @@ description: 能在模型调用前后插入横切逻辑，且不破坏流式与�
 
 ## Middleware（中间件）的四个插入点
 
-常见四类钩子：`before_model`（改 messages、注入记忆、检查预算）、`after_model`（记录 token、检查是否越权工具）、`wrap_tool_call`（参数校验、幂等键、限流、审计）、`after_agent`（收束校验、成本账单）。把顺序写进配置并随 `run_id` 记录，线上排查时才能复现当时经过了哪些拦截点。
+常见四类钩子：`before_model`（改 messages、注入记忆、检查预算）、`after_model`（记录 token、检查是否越权工具）、`wrap_tool_call`（参数校验、幂等键、限流、审计）、`after_agent`（收束校验、成本账单）。
 
 和[第 031 讲](/mcp/build-mcp-server)的 Server 四道拦截是同一套思路，只是位置从网络边界移到模型调用边界。一个具体组合：`before_model` 检查 tenant 与预算 → `wrap_tool_call` 做白名单与幂等 → `after_model` 累加 token → `after_agent` 跑 verify 并写成本账单。四个钩子各管一层，互不重叠。
 

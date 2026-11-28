@@ -66,7 +66,7 @@ description: 能解释 A2A 与 MCP 的分工，并读懂一次远程任务的状
 
 Task 是状态机载体，带 id 与 status；Message 是双方交换的通信内容（角色 user/agent）；Artifact 是任务产出的具名结果，带 name、parts、版本。把最终报告塞进 Message 的文本里，就丢了版本、丢了可寻址的工件、也没法做[第 069 讲](/workflow/redo-version)的局部重做。
 
-状态机在 `examples/atlas/events.mjs` 里是六个枚举：submitted / working / input-required / completed / failed / canceled。跨组织调用时 input-required 尤其重要：对方可能要等它自己的人工审批，调用方必须能把这个状态透传给自己的用户，而不是一直显示「处理中」。
+跨组织调用时 input-required 尤其重要：对方可能要等它自己的人工审批，调用方必须能把这个状态透传给自己的用户，而不是一直显示「处理中」。
 
 ## 一次跨组织任务的完整状态序列
 

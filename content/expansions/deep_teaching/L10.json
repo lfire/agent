@@ -8,7 +8,7 @@
           "title": "四种拓扑各自的瓶颈在哪",
           "paras": [
             "Router（一个入口按类型分发）：跳数固定、最易审计，瓶颈是路由规则需要人维护，遇到跨类型任务会误分。Supervisor（一个主管拆任务并汇总）：结构清晰、返工好管，瓶颈是主管成为单点，任务多了它的上下文先爆。流水线（A→B→C 固定顺序）：可预测、易做局部重做，瓶颈是任一环变慢整条线等待。对等协商（多个 Agent 自由讨论）：灵活但跳数与成本不可控，且难以复现。",
-            "选型看三件事：任务能否预先分类、是否需要审计到每一步、以及失败能否局部化。任务越需要审计，就越应该选跳数固定、产物显式的结构。一个具体数字：同一份 20 题回放集，Router 结构平均 3 跳、可 100% 复现；对等协商平均 11 跳，其中 2 题在不同次运行给出了不同结论。"
+            "选型看三件事：任务能否预先分类、是否需要审计到每一步、以及失败能否局部化。一个具体数字：同一份 20 题回放集，Router 结构平均 3 跳、可 100% 复现；对等协商平均 11 跳，其中 2 题在不同次运行给出了不同结论。"
           ],
           "code": {
             "title": "把跳数上限写进拓扑配置",
@@ -146,7 +146,7 @@
           "title": "Task、Message、Artifact 三者的边界",
           "paras": [
             "Task 是状态机载体，带 id 与 status；Message 是双方交换的通信内容（角色 user/agent）；Artifact 是任务产出的具名结果，带 name、parts、版本。把最终报告塞进 Message 的文本里，就丢了版本、丢了可寻址的工件、也没法做第 069 讲的局部重做。",
-            "状态机在 examples/atlas/events.mjs 里是六个枚举：submitted / working / input-required / completed / failed / canceled。跨组织调用时 input-required 尤其重要：对方可能要等它自己的人工审批，调用方必须能把这个状态透传给自己的用户，而不是一直显示「处理中」。"
+            "跨组织调用时 input-required 尤其重要：对方可能要等它自己的人工审批，调用方必须能把这个状态透传给自己的用户，而不是一直显示「处理中」。"
           ]
         }
       ]
@@ -170,7 +170,7 @@
         {
           "title": "远程执行失败时保留哪些证据",
           "paras": [
-            "四元组：taskId、sessionId、event step 游标、以及每个 Artifact 的版本。缺 taskId，无法向对方追责或查询；缺游标，断线后无法 replay(from)；缺版本，对方重做一版后本地还在展示旧的。examples/atlas/events.mjs 的 replay(from) 与 summary() 就是为这三项服务的。",
+            "四元组：taskId、sessionId、event step 游标、以及每个 Artifact 的版本。缺 taskId，无法向对方追责或查询；缺游标，断线后无法 replay(from)；缺版本，对方重做一版后本地还在展示旧的。examples/atlas/events.mjs 的 replay(from) 与 summary() 就是为这几项服务的。",
             "跨组织时还要约定「失败的语义」：failed 是终态且不可自动重启，canceled 是调用方主动取消，input-required 是等待而非失败。把三者混成一个 `error`，前端会反复重试一个已经被对方判定失败的任务。"
           ]
         }

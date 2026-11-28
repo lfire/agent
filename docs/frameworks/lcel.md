@@ -57,7 +57,7 @@ const chain = traced('prompt', prompt)
 
 三条信号：需要根据中间结果**循环**（[第 041 讲](/runtime/react-loop)的 ReAct）、需要分支后再汇合并保留状态（[第 063 讲](/frameworks/langgraph-state)的状态图）、需要跨请求暂停与恢复（[第 068 讲](/workflow/human-approval)的人工审批）。出现任一条，就该从链升级到图或工作流，而不是往管道里塞越来越多的条件判断。
 
-降级也要验证：换链之后下游解析器拿到的结构变了，整条链会在最不显眼的地方崩掉。用[第 012 讲](/llm/structured-output)的 schema 校验 + 固定评测集跑一遍才能确认「回退」真的是回退而不是换了种输出格式。
+用[第 012 讲](/llm/structured-output)的 schema 校验 + 固定评测集跑一遍才能确认「回退」真的是回退而不是换了种输出格式。
 
 ## 并行分支与 batch 的实测对照
 
