@@ -953,6 +953,28 @@ body { font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11'; }
 .hp-bar { height: 9px; border-radius: 99px; background: var(--go-soft); overflow: hidden; margin: .8rem 0 .5rem; }
 .hp-bar > i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #5551c0, #b3aef8); transition: width .5s ease; }
 
+/* 学习进度：阶段名单行显示、计数不挤压、进度条逐行对齐 */
+.pt-grid {
+  display: grid; gap: .6rem 1rem; margin-top: 1rem;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.pt-item { min-width: 0; }
+.pt-head {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: .5rem; font-size: 12px; margin-bottom: .3rem;
+}
+.pt-name {
+  flex: 1 1 auto; min-width: 0; font-weight: 650;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  letter-spacing: -.015em;
+}
+.pt-count { flex: 0 0 auto; color: var(--go-muted); font-variant-numeric: tabular-nums; }
+.pt-track { height: 5px; border-radius: 99px; background: var(--go-soft); overflow: hidden; }
+.pt-track > i { display: block; height: 100%; border-radius: 99px; transition: width .4s ease; }
+@media (max-width: 900px) { .pt-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 680px) { .pt-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 420px) { .pt-grid { grid-template-columns: minmax(0, 1fr); } }
+
 .hp-cta {
   border-radius: 18px; padding: 2.2rem; text-align: center; margin: 3.5rem 0 1rem;
   background: linear-gradient(120deg, var(--go-brand-soft), var(--go-soft));

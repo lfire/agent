@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vitepress'
-import { LESSONS, isDone, normPath, setDone } from '../utils'
+import { COURSE_LESSONS, isDone, normPath, setDone } from '../utils'
 
 const props = defineProps<{
   stage?: string
@@ -13,10 +13,10 @@ const props = defineProps<{
 
 const route = useRoute()
 const done = ref(false)
-// 只有列入 LESSONS 的课程/导览页才显示打卡按钮，避免「打了卡却不计入进度」
+// 只有 104 讲正文显示打卡按钮；阶段导览页是导航页，打了卡也不计入进度
 const trackable = computed(() => {
   const p = normPath(route.path).replace(/\/$/, '')
-  return LESSONS.some(l => l.path.replace(/\/$/, '') === p)
+  return COURSE_LESSONS.some(l => l.path.replace(/\/$/, '') === p)
 })
 function sync() { done.value = isDone(route.path) }
 function toggle() {

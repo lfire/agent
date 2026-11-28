@@ -13,6 +13,10 @@ export interface Lesson { path: string; title: string; stage: Stage }
 export const STAGES: Stage[] = STAGE_IDS as Stage[]
 export const LESSONS: Lesson[] = GENERATED_LESSONS as Lesson[]
 
+// 课程清单里还含 13 个阶段导览页（path 以 / 结尾），它们用于目录与导航，
+// 不是课程节。学习进度与打卡只统计 104 讲正文，避免「117 节 / 每阶段 9 讲」。
+export const COURSE_LESSONS: Lesson[] = LESSONS.filter(l => !l.path.endsWith('/'))
+
 export { STAGE_LABEL, STAGE_COLOR } from './course/generated'
 
 // 与同一域名下的其它教程站点共用 localStorage，键名必须区分，避免进度互相串数据。
