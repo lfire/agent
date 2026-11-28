@@ -33,11 +33,11 @@ L7 看懂了框架，但任务一跨天、要等人审批，单次请求就不�
 
 生成一份 20 页季度汇报，实际耗时构成：拉数据 40s、生成大纲 15s、等人工审批 2 小时（可能跨天）、逐页生成 6 分钟、导出与复核 90s。任何一步都远超一次请求的合理超时，而且中间有一个**必须等人**的节点。把它写成一次同步调用，结果是超时重试把前 3 分钟的工作重复做了三遍，审批状态还丢了。
 
-所以长任务的建模单位是「一个可暂停的业务对象」而不是「一次请求」：它有稳定 id、显式状态枚举、可查询的进度、可被中断与恢复的执行点、以及每次状态变更的事件。`examples/atlas/workflow.mjs` 的 `createWorkflow(runId)` 里 `NODES`=`['intake','outline','approve','generate','export']` 就是最小版：五个节点、一个快照 Map、一个 interrupted 指针。
+所以长任务的建模单位是「一个可暂停的业务对象」而不是「一次请求」：它有稳定 id、显式状态枚举、可查询的进度、可被中断与恢复的执行点、以及每次状态变更的事件。`examples/atlas/workflow.mjs` 的 `createWorkflow(runId)` 里 `NODES=['intake','outline','approve','generate','export']` 就是最小版：五个节点、一个快照 Map、一个 interrupted 指针。
 
 ## 状态枚举定下来，图的结构基本就定了
 
-`events.mjs` 里 `STATES`=`['submitted','working','input-required','completed','failed','canceled']`，六个值对应六类前端行为：排队中、执行中、需要你操作、完成、失败、已取消。漏掉 input-required，人工审批就只能做成「失败后重新发起」，用户看不到待办；漏掉 canceled，用户点取消后任务还在后台继续跑并扣费。
+`events.mjs` 里 `STATES=['submitted','working','input-required','completed','failed','canceled']`，六个值对应六类前端行为：排队中、执行中、需要你操作、完成、失败、已取消。漏掉 input-required，人工审批就只能做成「失败后重新发起」，用户看不到待办；漏掉 canceled，用户点取消后任务还在后台继续跑并扣费。
 
 每个状态迁移都要 emit 一条 `STATE_DELTA`（带 from/to），并用递增 step 串起来。`transition()` 里 `if (!STATES.includes(next)) throw new Error('UNKNOWN_STATE')` 是硬约束：状态不能由模型或前端随意写值。第 071 讲的通知、第 088 讲的前端事件流，都靠这组枚举保持一致语义。
 

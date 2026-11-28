@@ -23,7 +23,7 @@ L1 把一次调用变成可计算、可复现的对象，但模型还只会说�
 
 ## 逐轮把 messages 数组写出来
 
-跑 node `examples/starter/run.mjs` --stub，normal 脚本只有两条回复。第 0 轮开始时 messages 是 `[system, user]` 两条；模型返回 `tool_calls`=`[echo]`，`run.mjs` 先用 `assistantMessage(reply)` 把它转成标准 assistant 消息并 push，数组变三条；随后执行 echo，把结果以 `{ role:'tool', tool_call_id:'c1-1', content:'…' }` push，变四条；第 1 轮模型看到这四条，返回 content 且 `tool_calls` 为空，再 push 一条 assistant，最终五条并收束。
+跑 node `examples/starter/run.mjs` --stub，normal 脚本只有两条回复。第 0 轮开始时 messages 是 `[system, user]` 两条；模型返回 `tool_calls=[echo]`，`run.mjs` 先用 `assistantMessage(reply)` 把它转成标准 assistant 消息并 push，数组变三条；随后执行 echo，把结果以 `{ role:'tool', tool_call_id:'c1-1', content:'…' }` push，变四条；第 1 轮模型看到这四条，返回 content 且 `tool_calls` 为空，再 push 一条 assistant，最终五条并收束。
 
 把「工具调用」理解成**一轮额外的模型请求**是关键：第一次请求是为了决定做什么，第二次请求是为了读结果并决定还要不要接着做。很多初学者只发一次请求，拿到 `tool_calls` 后直接把结果格式化给用户，那不是 Agent，是 002 讲说的「带外挂的问答」。判断标准很简单：轨迹里 `model.call` 的次数是否大于 1。
 
@@ -47,7 +47,7 @@ function assistantMessage(reply) {
 
 ## 终止由程序判定，不由模型自评
 
-`run.mjs` 的循环里，`if (!reply.tool_calls?.length)` 才是正常收束条件，且收束前还要做一次事实校验（统计 Trace 里成功的 `tool.call` 次数）。另外两条退出路径是 `REPEATED_ACTION`（同一 name+args 出现第二次）与 `STEP_LIMIT`（跑满 `cfg.MAX_STEPS`=8），结束时打印的「终止原因」来自程序变量 stopped，不是模型说的一句「我完成了」。
+`run.mjs` 的循环里，`if (!reply.tool_calls?.length)` 才是正常收束条件，且收束前还要做一次事实校验（统计 Trace 里成功的 `tool.call` 次数）。另外两条退出路径是 `REPEATED_ACTION`（同一 name+args 出现第二次）与 `STEP_LIMIT`（跑满 `cfg.MAX_STEPS=8`），结束时打印的「终止原因」来自程序变量 stopped，不是模型说的一句「我完成了」。
 
 把三种 --case 各跑一次就能看出差别：normal 输出「最终答案」；param-error 输出「最终答案」但轨迹里多一条 error=`INVALID_PARAM` 的 `tool.call`；loop 输出「终止原因: `REPEATED_ACTION`」且没有最终答案。第 045 讲会把这三种终止和预算、死循环检测一起系统化，这里先记住：**模型的自我陈述永远不能作为终止依据**。
 

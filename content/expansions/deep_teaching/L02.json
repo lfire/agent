@@ -7,7 +7,7 @@
         {
           "title": "逐轮把 messages 数组写出来",
           "paras": [
-            "跑 node examples/starter/run.mjs --stub，normal 脚本只有两条回复。第 0 轮开始时 messages 是 [system, user] 两条；模型返回 tool_calls=[echo]，run.mjs 先用 assistantMessage(reply) 把它转成标准 assistant 消息并 push，数组变三条；随后执行 echo，把结果以 { role:'tool', tool_call_id:'c1-1', content:'…' } push，变四条；第 1 轮模型看到这四条，返回 content 且 tool_calls 为空，再 push 一条 assistant，最终五条并收束。",
+            "跑 node examples/starter/run.mjs --stub，normal 脚本只有两条回复。第 0 轮开始时 messages 是 [system, user] 两条；模型返回 `tool_calls=[echo]`，run.mjs 先用 assistantMessage(reply) 把它转成标准 assistant 消息并 push，数组变三条；随后执行 echo，把结果以 { role:'tool', tool_call_id:'c1-1', content:'…' } push，变四条；第 1 轮模型看到这四条，返回 content 且 tool_calls 为空，再 push 一条 assistant，最终五条并收束。",
             "把「工具调用」理解成**一轮额外的模型请求**是关键：第一次请求是为了决定做什么，第二次请求是为了读结果并决定还要不要接着做。很多初学者只发一次请求，拿到 tool_calls 后直接把结果格式化给用户，那不是 Agent，是 002 讲说的「带外挂的问答」。判断标准很简单：轨迹里 model.call 的次数是否大于 1。"
           ],
           "code": {
@@ -20,7 +20,7 @@
         {
           "title": "终止由程序判定，不由模型自评",
           "paras": [
-            "run.mjs 的循环里，`if (!reply.tool_calls?.length)` 才是正常收束条件，且收束前还要做一次事实校验（统计 Trace 里成功的 tool.call 次数）。另外两条退出路径是 REPEATED_ACTION（同一 name+args 出现第二次）与 STEP_LIMIT（跑满 cfg.MAX_STEPS=8），结束时打印的「终止原因」来自程序变量 stopped，不是模型说的一句「我完成了」。",
+            "run.mjs 的循环里，`if (!reply.tool_calls?.length)` 才是正常收束条件，且收束前还要做一次事实校验（统计 Trace 里成功的 tool.call 次数）。另外两条退出路径是 REPEATED_ACTION（同一 name+args 出现第二次）与 STEP_LIMIT（跑满 `cfg.MAX_STEPS=8`），结束时打印的「终止原因」来自程序变量 stopped，不是模型说的一句「我完成了」。",
             "把三种 --case 各跑一次就能看出差别：normal 输出「最终答案」；param-error 输出「最终答案」但轨迹里多一条 error=INVALID_PARAM 的 tool.call；loop 输出「终止原因: REPEATED_ACTION」且没有最终答案。第 045 讲会把这三种终止和预算、死循环检测一起系统化，这里先记住：**模型的自我陈述永远不能作为终止依据**。"
           ]
         }
@@ -32,7 +32,7 @@
         {
           "title": "把 echo 的 schema 逐字段读一遍",
           "paras": [
-            "examples/starter/tools.mjs 里 echo 的声明是：外层 { type:'function', function:{ name, description, parameters } }，parameters 里 type:'object'、properties.text:{ type:'string', description:'要返回的文本' }、required:['text']、additionalProperties:false。四个位置各有作用：description 决定模型什么时候选它；properties 决定参数形状；required 阻止漏参；additionalProperties:false 阻止模型顺手塞一个没定义的字段。",
+            "examples/starter/tools.mjs 里 echo 的声明是：外层 { type:'function', function:{ name, description, parameters } }，parameters 里 type:'object'、properties.text:{ type:'string', description:'要返回的文本' }、required:['text']、`additionalProperties:false`。四个位置各有作用：description 决定模型什么时候选它；properties 决定参数形状；required 阻止漏参；`additionalProperties:false` 阻止模型顺手塞一个没定义的字段。",
             "反直觉的一点是 description 不必写得「智能」，而要写清**边界**：「原样返回一段文本，用于演示工具结果回注；只读、无副作用」比「强大的文本处理工具」有用得多，因为前者明确了它不改变外部状态。add 的 description 也特意写了「结构化数据必须由真实代码计算」——把计算交给工具而不是模型，是 023 讲反模式清单里最常犯的一条。"
           ]
         },
@@ -182,7 +182,7 @@
         {
           "title": "MiniAgent v1 的七个文件各管哪一段",
           "paras": [
-            "config.mjs 读环境变量并给出 MAX_STEPS=8 与 systemPrompt；llm.mjs 把厂商响应规范化成统一 reply；stub.mjs 提供 normal / param-error / loop 三条固定脚本；tools.mjs 声明 TOOLS 并在 execute() 里做白名单与参数校验；trace.mjs 记录 model.call / tool.call / guard.stop 三类事件；run.mjs 把它们串成 guard → model → execute → 回注 → verify 的循环；.env.example 是真实模式的配置模板。",
+            "config.mjs 读环境变量并给出 `MAX_STEPS=8` 与 systemPrompt；llm.mjs 把厂商响应规范化成统一 reply；stub.mjs 提供 normal / param-error / loop 三条固定脚本；tools.mjs 声明 TOOLS 并在 execute() 里做白名单与参数校验；trace.mjs 记录 model.call / tool.call / guard.stop 三类事件；run.mjs 把它们串成 guard → model → execute → 回注 → verify 的循环；.env.example 是真实模式的配置模板。",
             "对照前面七讲：017 是 run.mjs 的循环骨架，018 是 tools.mjs 的 schema，019 是 messages.push 那三行，020 是并行调度（这一版还没做，留到 L5），021 是 execute() 的幂等（starter 用只读工具演示，Atlas 版才落地），022 是 fail() 的分类，023 是 TOOLS 的写法。每一讲都能在文件里指到具体行，这就是「讲完能交付」的检验方式。"
           ]
         },

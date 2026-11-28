@@ -70,7 +70,7 @@ Task 是状态机载体，带 id 与 status；Message 是双方交换的通信�
 
 ## 一次跨组织任务的完整状态序列
 
-Client 取到 Agent Card 后发 tasks/send，Server 立即回 submitted 并给 `taskId`=r-9；十几秒后推 `STATE_DELTA` 到 working，再推两条 `TOOL_CALL_START`/END；随后因为对方法规要求人工确认，状态变成 input-required，Message 里写明「需提供数据来源说明」；调用方把这一状态透传给自己的用户并等待；补材料后回到 working，最后产出 Artifact 并置 completed。
+Client 取到 Agent Card 后发 tasks/send，Server 立即回 submitted 并给 `taskId=r-9`；十几秒后推 `STATE_DELTA` 到 working，再推两条 `TOOL_CALL_START`/END；随后因为对方法规要求人工确认，状态变成 input-required，Message 里写明「需提供数据来源说明」；调用方把这一状态透传给自己的用户并等待；补材料后回到 working，最后产出 Artifact 并置 completed。
 
 全过程没有一次「同步等结果」，靠的是 `taskId` + 递增 step + 可重放事件。断线时 `replay(from=4)` 只补最后几步，前端不会把已展示的进度重放一遍。若把 input-required 当成 failed，调用方会不断重发任务，对方那边就可能生成两份报告与两份账单。
 

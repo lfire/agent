@@ -54,7 +54,7 @@ function guard(call: ToolCall) {
 
 atlas/`runtime.mjs` 里有一个 `const seen = new Map()`，对每个 `tool_call` 算 key = `${call.name}:${JSON.stringify(call.args || {})}`，计数达到 2 就 emit `guard.stop` `REPEATED_ACTION` 并 return。注意 key 包含**规范化后的参数**：只比工具名会把「查 9527」和「查 9528」误判成重复；只比参数又会漏掉不同工具的相同入参。
 
-跑 node `examples/starter/run.mjs` --stub --case=loop 能看到程序在第 2 步就中断，而不是跑满 `MAX_STEPS`=8。这条保证的价值在账单上：一个死循环若跑到 8 步、每步 1,500 Token，单次任务多花约 12,000 输入 Token；若并发二十个任务，一小时内就能烧掉可观的费用。
+跑 node `examples/starter/run.mjs` --stub --case=loop 能看到程序在第 2 步就中断，而不是跑满 `MAX_STEPS=8`。这条保证的价值在账单上：一个死循环若跑到 8 步、每步 1,500 Token，单次任务多花约 12,000 输入 Token；若并发二十个任务，一小时内就能烧掉可观的费用。
 
 **重复检测与硬预算的顺序**
 
@@ -78,7 +78,7 @@ if (n >= 2) {
 
 ## 三维预算同时生效时的一次冲突
 
-给定配置：`maxSteps`=8、`tokenBudget`=12000、`wallClockMs`=30000，重试配额 2 次。一次任务在第 3 步遇到 `INVALID_PARAM`，重试两次后已用掉 5 步与 9,800 Token；第 6 步刚要收束，工具返回一条 4,000 Token 的结果，`tokenBudget` 被击穿，`guard.stop` 打出 `TOKEN_LIMIT`。表面看是「预算太紧」，实际是重试与长结果共同挤占了同一个池子。
+给定配置：`maxSteps=8`、`tokenBudget=12000`、`wallClockMs=30000`，重试配额 2 次。一次任务在第 3 步遇到 `INVALID_PARAM`，重试两次后已用掉 5 步与 9,800 Token；第 6 步刚要收束，工具返回一条 4,000 Token 的结果，`tokenBudget` 被击穿，`guard.stop` 打出 `TOKEN_LIMIT`。表面看是「预算太紧」，实际是重试与长结果共同挤占了同一个池子。
 
 修法不是简单调大预算，而是把三件事拆开：重试走独立配额并单独计费，长工具结果改成 Workspace 路径引用（第 077 讲），剩余额度在每步开头按「已用 + 预估下一步」动态判断。改完后同一任务 5 步、6,100 Token 收束，答案不变。
 

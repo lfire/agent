@@ -25,7 +25,7 @@ description: 能设计带版本的产物结构，使局部修改不牵动全局
 
 ## 改第 7 页，不要重新生成 20 页
 
-`examples/atlas/workflow.mjs` 的 `redo(slideId, instruction)` 做了三件事：把 version 加 1、记下 redo:`[slideId]` 与 instruction、返回一个带新版本的 `idempotencyKey`=`${runId}:${slideId}:${version}`。于是下游只重做第 7 页，其他 19 页沿用原产物，既省 95% 的生成成本，也保住了已审批内容不被悄悄改动。
+`examples/atlas/workflow.mjs` 的 `redo(slideId, instruction)` 做了三件事：把 version 加 1、记下 redo:`[slideId]` 与 instruction、返回一个带新版本的 `idempotencyKey=${runId}:${slideId}:${version}`。于是下游只重做第 7 页，其他 19 页沿用原产物，既省 95% 的生成成本，也保住了已审批内容不被悄悄改动。
 
 产物契约要写清：每个产物有 id、version、`produced_by_node`、`input_refs`（用了哪些上游产物版本）、schema。缺 `input_refs`，就无法判断「上游第 3 页改了之后，第 7 页要不要跟着重做」；缺 version，前端缓存会一直展示旧版。
 

@@ -25,7 +25,7 @@ schema 也要随业务演进而版本化：加一个枚举值、放宽一个 pat
 
 ## 把 echo 的 schema 逐字段读一遍
 
-`examples/starter/tools.mjs` 里 echo 的声明是：外层 { type:`'function'`, function:`{ name, description, parameters }` }，parameters 里 type:`'object'`、`properties.text`:`{ type:'string', description:'要返回的文本' }`、required:`['text']`、`additionalProperties`:false。四个位置各有作用：description 决定模型什么时候选它；properties 决定参数形状；required 阻止漏参；`additionalProperties`:false 阻止模型顺手塞一个没定义的字段。
+`examples/starter/tools.mjs` 里 echo 的声明是：外层 { type:`'function'`, function:`{ name, description, parameters }` }，parameters 里 type:`'object'`、`properties.text`:`{ type:'string', description:'要返回的文本' }`、required:`['text']`、`additionalProperties:false`。四个位置各有作用：description 决定模型什么时候选它；properties 决定参数形状；required 阻止漏参；`additionalProperties:false` 阻止模型顺手塞一个没定义的字段。
 
 反直觉的一点是 description 不必写得「智能」，而要写清**边界**：「原样返回一段文本，用于演示工具结果回注；只读、无副作用」比「强大的文本处理工具」有用得多，因为前者明确了它不改变外部状态。add 的 description 也特意写了「结构化数据必须由真实代码计算」——把计算交给工具而不是模型，是 023 讲反模式清单里最常犯的一条。
 

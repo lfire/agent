@@ -53,7 +53,7 @@ graph.addConditionalEdges('human_review', s =>
 
 ## Reducer 写成覆盖，历史是怎么丢的
 
-把 messages 字段的合并规则从 `reducerAppend` 误写成 `(a, b) => b` 后跑一个三节点图：collect 返回一条消息，calculate 返回一条，publish 再返回一条。期望最终 `messages.length`=3，实际只有 1，且是 publish 那一条。症状是模型「忽然忘了前面说过什么」，但每个节点单独看都没问题。
+把 messages 字段的合并规则从 `reducerAppend` 误写成 `(a, b) => b` 后跑一个三节点图：collect 返回一条消息，calculate 返回一条，publish 再返回一条。期望最终 `messages.length=3`，实际只有 1，且是 publish 那一条。症状是模型「忽然忘了前面说过什么」，但每个节点单独看都没问题。
 
 这类问题不会抛错，只能靠断言发现：图跑完后检查 messages 长度等于各节点追加数之和，并与 Trace 里 `model.call` 的次数交叉验证。状态图的 Reducer 属于结构配置，一旦写错影响全图，所以第 060 讲要求先打印编译后的结构、再看单次流转。
 

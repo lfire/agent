@@ -27,7 +27,7 @@ description: 交付第一个可运行 Agent：带工具白名单、步数预算�
 
 ## MiniAgent v1 的七个文件各管哪一段
 
-`config.mjs` 读环境变量并给出 `MAX_STEPS`=8 与 `systemPrompt`；`llm.mjs` 把厂商响应规范化成统一 reply；`stub.mjs` 提供 normal / param-error / loop 三条固定脚本；`tools.mjs` 声明 `TOOLS` 并在 `execute()` 里做白名单与参数校验；`trace.mjs` 记录 `model.call` / `tool.call` / `guard.stop` 三类事件；`run.mjs` 把它们串成 guard → model → execute → 回注 → verify 的循环；.env.example 是真实模式的配置模板。
+`config.mjs` 读环境变量并给出 `MAX_STEPS=8` 与 `systemPrompt`；`llm.mjs` 把厂商响应规范化成统一 reply；`stub.mjs` 提供 normal / param-error / loop 三条固定脚本；`tools.mjs` 声明 `TOOLS` 并在 `execute()` 里做白名单与参数校验；`trace.mjs` 记录 `model.call` / `tool.call` / `guard.stop` 三类事件；`run.mjs` 把它们串成 guard → model → execute → 回注 → verify 的循环；.env.example 是真实模式的配置模板。
 
 对照前面七讲：017 是 `run.mjs` 的循环骨架，018 是 `tools.mjs` 的 schema，019 是 `messages.push` 那三行，020 是并行调度（这一版还没做，留到 L5），021 是 `execute()` 的幂等（starter 用只读工具演示，Atlas 版才落地），022 是 `fail()` 的分类，023 是 `TOOLS` 的写法。每一讲都能在文件里指到具体行，这就是「讲完能交付」的检验方式。
 

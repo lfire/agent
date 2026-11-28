@@ -388,7 +388,7 @@
           "kind": "chapter",
           "title": "返工次数设成 1 / 2 / 3 轮的成本对照",
           "paras": [
-            "用 30 条带缺陷的产物做实验：maxRework=1 时 21 条通过、平均 1.4 次调用、成本最低但有 9 条转人工；=2 时 28 条通过、平均 2.1 次调用；=3 时 29 条通过、平均 3.3 次调用，多出来的那一轮几乎全是重复同样的分歧。结论是 2 轮附近出现明显拐点，第 3 轮的边际收益不足 4%，成本却涨约 57%。",
+            "用 30 条带缺陷的产物做实验：`maxRework=1` 时 21 条通过、平均 1.4 次调用、成本最低但有 9 条转人工；=2 时 28 条通过、平均 2.1 次调用；=3 时 29 条通过、平均 3.3 次调用，多出来的那一轮几乎全是重复同样的分歧。结论是 2 轮附近出现明显拐点，第 3 轮的边际收益不足 4%，成本却涨约 57%。",
             "这个数字不是通用常数，方法才是：用固定样本扫 maxRework，同时记录通过率、平均调用次数与「连续两轮 issues 相同」的比例。第三项高，说明返工已经变成互相踢皮球，该升级人工而不是继续加轮次。"
           ],
           "code": {
@@ -862,7 +862,7 @@
           "kind": "chapter",
           "title": "一次跨组织任务的完整状态序列",
           "paras": [
-            "Client 取到 Agent Card 后发 tasks/send，Server 立即回 submitted 并给 taskId=r-9；十几秒后推 STATE_DELTA 到 working，再推两条 TOOL_CALL_START/END；随后因为对方法规要求人工确认，状态变成 input-required，Message 里写明「需提供数据来源说明」；调用方把这一状态透传给自己的用户并等待；补材料后回到 working，最后产出 Artifact 并置 completed。",
+            "Client 取到 Agent Card 后发 tasks/send，Server 立即回 submitted 并给 `taskId=r-9`；十几秒后推 STATE_DELTA 到 working，再推两条 TOOL_CALL_START/END；随后因为对方法规要求人工确认，状态变成 input-required，Message 里写明「需提供数据来源说明」；调用方把这一状态透传给自己的用户并等待；补材料后回到 working，最后产出 Artifact 并置 completed。",
             "全过程没有一次「同步等结果」，靠的是 taskId + 递增 step + 可重放事件。断线时 replay(from=4) 只补最后几步，前端不会把已展示的进度重放一遍。若把 input-required 当成 failed，调用方会不断重发任务，对方那边就可能生成两份报告与两份账单。"
           ],
           "code": {

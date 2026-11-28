@@ -33,7 +33,7 @@
           "title": "一份 PPT 请求为什么不能当一次 HTTP 调用",
           "paras": [
             "生成一份 20 页季度汇报，实际耗时构成：拉数据 40s、生成大纲 15s、等人工审批 2 小时（可能跨天）、逐页生成 6 分钟、导出与复核 90s。任何一步都远超一次请求的合理超时，而且中间有一个**必须等人**的节点。把它写成一次同步调用，结果是超时重试把前 3 分钟的工作重复做了三遍，审批状态还丢了。",
-            "所以长任务的建模单位是「一个可暂停的业务对象」而不是「一次请求」：它有稳定 id、显式状态枚举、可查询的进度、可被中断与恢复的执行点、以及每次状态变更的事件。examples/atlas/workflow.mjs 的 createWorkflow(runId) 里 NODES=['intake','outline','approve','generate','export'] 就是最小版：五个节点、一个快照 Map、一个 interrupted 指针。"
+            "所以长任务的建模单位是「一个可暂停的业务对象」而不是「一次请求」：它有稳定 id、显式状态枚举、可查询的进度、可被中断与恢复的执行点、以及每次状态变更的事件。examples/atlas/workflow.mjs 的 createWorkflow(runId) 里 `NODES=['intake','outline','approve','generate','export']` 就是最小版：五个节点、一个快照 Map、一个 interrupted 指针。"
           ],
           "_eid": "deep-065-c0"
         },
@@ -41,7 +41,7 @@
           "kind": "chapter",
           "title": "状态枚举定下来，图的结构基本就定了",
           "paras": [
-            "events.mjs 里 STATES=['submitted','working','input-required','completed','failed','canceled']，六个值对应六类前端行为：排队中、执行中、需要你操作、完成、失败、已取消。漏掉 input-required，人工审批就只能做成「失败后重新发起」，用户看不到待办；漏掉 canceled，用户点取消后任务还在后台继续跑并扣费。",
+            "events.mjs 里 `STATES=['submitted','working','input-required','completed','failed','canceled']`，六个值对应六类前端行为：排队中、执行中、需要你操作、完成、失败、已取消。漏掉 input-required，人工审批就只能做成「失败后重新发起」，用户看不到待办；漏掉 canceled，用户点取消后任务还在后台继续跑并扣费。",
             "每个状态迁移都要 emit 一条 STATE_DELTA（带 from/to），并用递增 step 串起来。transition() 里 `if (!STATES.includes(next)) throw new Error('UNKNOWN_STATE')` 是硬约束：状态不能由模型或前端随意写值。第 071 讲的通知、第 088 讲的前端事件流，都靠这组枚举保持一致语义。"
           ],
           "code": {
@@ -766,7 +766,7 @@
           "kind": "chapter",
           "title": "改第 7 页，不要重新生成 20 页",
           "paras": [
-            "examples/atlas/workflow.mjs 的 redo(slideId, instruction) 做了三件事：把 version 加 1、记下 redo:[slideId] 与 instruction、返回一个带新版本的 idempotencyKey=`${runId}:${slideId}:${version}`。于是下游只重做第 7 页，其他 19 页沿用原产物，既省 95% 的生成成本，也保住了已审批内容不被悄悄改动。",
+            "examples/atlas/workflow.mjs 的 redo(slideId, instruction) 做了三件事：把 version 加 1、记下 redo:[slideId] 与 instruction、返回一个带新版本的 `idempotencyKey=${runId}:${slideId}:${version}`。于是下游只重做第 7 页，其他 19 页沿用原产物，既省 95% 的生成成本，也保住了已审批内容不被悄悄改动。",
             "产物契约要写清：每个产物有 id、version、produced_by_node、input_refs（用了哪些上游产物版本）、schema。缺 input_refs，就无法判断「上游第 3 页改了之后，第 7 页要不要跟着重做」；缺 version，前端缓存会一直展示旧版。"
           ],
           "code": {

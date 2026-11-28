@@ -49,7 +49,7 @@ const p = POLICY[result.error?.code] || { action: 'human' }
 
 升级时要交给人的不是一句「任务失败」，而是四件东西：当前 Plan State（哪几步完成、卡在哪一步）、相关 Trace 片段（最近三步的事件）、已完成产物链接、以及可选的恢复动作（重试 / 跳过 / 驳回 / 换个参数）。第 068 讲的 `__interrupt__` 与第 071 讲的通知，都是为了让这份上下文完整送达。
 
-一个具体对照：只发「退款失败请处理」，值班要花十几分钟翻日志；带上 `run_id`、step=3、`error_code`=`FORBIDDEN`、identity=viewer、已完成的 `query_order` 结果，一分钟内就能判断是权限配置问题还是攻击。可观测性投入的回报，几乎都在这一刻兑现。
+一个具体对照：只发「退款失败请处理」，值班要花十几分钟翻日志；带上 `run_id`、`step=3`、`error_code=FORBIDDEN`、`identity=viewer`、已完成的 `query_order` 结果，一分钟内就能判断是权限配置问题还是攻击。可观测性投入的回报，几乎都在这一刻兑现。
 
 **恢复策略矩阵**
 
